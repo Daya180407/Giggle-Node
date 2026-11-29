@@ -25,15 +25,17 @@
 </g>
 
 <!-- 3 AI Owner -->
-<g transform="translate(296 728)">
-<rect x="-158" y="-158" width="316" height="316" rx="74" fill="url(#violet)"/>
-<rect x="-158" y="-158" width="316" height="316" rx="74" fill="url(#gloss)"/>
-<rect x="-147" y="-147" width="294" height="294" rx="65" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="4"/>
-<circle cx="-84" cy="-14" r="21" fill="#FFFFFF"/>
-<circle cx="84" cy="-14" r="21" fill="#FFFFFF"/>
-<rect x="-73" y="-84" width="146" height="128" rx="48" fill="#FFFFFF"/>
-<circle cx="-29" cy="-27" r="16" fill="#6D28D9"/>
-<circle cx="29" cy="-27" r="16" fill="#6D28D9"/>
+<g>
+<path d="M 296.00 550.00 L 343.59 581.54 L 400.63 583.99 L 420.59 637.48 L 465.29 672.99 L 450.00 728.00 L 465.29 783.01 L 420.59 818.52 L 400.63 872.01 L 343.59 874.46 L 296.00 906.00 L 248.41 874.46 L 191.37 872.01 L 171.41 818.52 L 126.71 783.01 L 142.00 728.00 L 126.71 672.99 L 171.41 637.48 L 191.37 583.99 L 248.41 581.54 Z" fill="url(#violet)" stroke="url(#violet)" stroke-width="22" stroke-linejoin="round"/>
+<path d="M 296.00 550.00 L 343.59 581.54 L 400.63 583.99 L 420.59 637.48 L 465.29 672.99 L 450.00 728.00 L 465.29 783.01 L 420.59 818.52 L 400.63 872.01 L 343.59 874.46 L 296.00 906.00 L 248.41 874.46 L 191.37 872.01 L 171.41 818.52 L 126.71 783.01 L 142.00 728.00 L 126.71 672.99 L 171.41 637.48 L 191.37 583.99 L 248.41 581.54 Z" fill="url(#gloss)" stroke="none"/>
+<circle cx="296" cy="728" r="136" fill="none" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="5"/>
+<g transform="translate(307 728)">
+<path d="M -51 -58 L -55 -108 L -23 -90 L 0 -125 L 23 -90 L 55 -108 L 51 -58 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>
+<path d="M -62 92 L -36 -6 L -10 92" fill="none" stroke="#FFFFFF" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M -52 56 L -20 56" fill="none" stroke="#FFFFFF" stroke-width="19" stroke-linecap="round"/>
+<path d="M 26 -2 L 26 92" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+<path d="M 11 -2 L 41 -2 M 11 92 L 41 92" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+</g>
 </g>
 
 <!-- 4 GiggleNode Elite -->
