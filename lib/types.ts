@@ -954,6 +954,8 @@ export type User = {
   name: string;
   email: string;
   avatar: string;
+  /** optional picture shown instead of the initial (the site account uses the brand logo) */
+  avatarUrl?: string | null;
   role: UserRole;
   createdAt: string;
   isSeed?: boolean;

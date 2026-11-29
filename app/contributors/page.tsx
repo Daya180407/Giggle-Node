@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import BadgeSeal from "@/components/BadgeSeal";
+import UserAvatar from "@/components/UserAvatar";
 import { getCurrentUser } from "@/lib/auth";
 import { badgesFor, pointBoard } from "@/lib/gamification";
 import { getSiteSettings } from "@/lib/settings";
@@ -33,39 +33,6 @@ export default async function ContributorsPage() {
         </p>
       </header>
 
-      <section className="card mt-4 p-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-ink">Badge family</h2>
-            <p className="mt-1 text-xs text-muted">
-              Four premium seals, one visual language. Only the GiggleNode Elite seal glows and shines.
-            </p>
-          </div>
-          <span className="chip bg-amber-50 text-amber-700">Elite is animated</span>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {(
-            [
-              { kind: "verified", name: "Verified user", hint: "Email confirmed" },
-              { kind: "top-reviewer", name: "Top reviewer", hint: "Points leader" },
-              { kind: "ai-owner", name: "AI owner", hint: "Claimed listing" },
-              { kind: "elite", name: "GiggleNode Elite", hint: "Signature award" },
-            ] as const
-          ).map((badge) => (
-            <div
-              key={badge.kind}
-              className={`rounded-xl border p-3 text-center ${
-                badge.kind === "elite" ? "border-amber-200 bg-amber-50/50" : "border-line bg-slate-50/60"
-              }`}
-            >
-              <BadgeSeal kind={badge.kind} size={84} className="mx-auto" />
-              <p className="mt-2 text-[11px] font-semibold text-ink">{badge.name}</p>
-              <p className="text-[10px] text-muted">{badge.hint}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section className="card mt-4 border-indigo-100 bg-indigo-50/40 p-4">
         <h2 className="text-sm font-bold text-ink">What are points for?</h2>
         <ul className="mt-2 space-y-1.5 text-[12px] leading-relaxed text-slate-700">
@@ -92,9 +59,7 @@ export default async function ContributorsPage() {
                 <span className="w-8 text-center text-lg">
                   {MEDALS[i] ?? <span className="text-sm font-bold text-slate-400">{i + 1}</span>}
                 </span>
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-indigo-100 to-cyan-100 text-sm font-bold text-brand ring-1 ring-white">
-                  {row.user.avatar}
-                </span>
+                <UserAvatar user={row.user} size={36} className="ring-1 ring-white" />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1 truncate text-sm font-semibold text-ink">
                     {row.user.name}

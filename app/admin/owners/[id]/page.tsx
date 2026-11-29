@@ -15,12 +15,13 @@ import {
   setOwnerStatusAction,
 } from "@/app/admin/owners/actions";
 import DeleteButton from "@/components/admin/DeleteButton";
+import AiLogo from "@/components/AiLogo";
 import { requireAreaPage } from "@/lib/permissions";
 import {
   aiIdsForOwner,
-  avatarSrc,
   domainsForAi,
   listOwnerRequests,
+  ownerAvatarListing,
   ownerById,
 } from "@/lib/owners";
 import { refreshDb } from "@/lib/store";
@@ -93,7 +94,7 @@ export default async function AdminOwnerDetailPage({
   const pendingChanges = changes.filter((row) => row.status === "pending" && !row.deletedAt);
   const appliedChanges = changes.filter((row) => row.status === "applied" && !row.deletedAt);
   const requests = listOwnerRequests(db).filter((row) => row.ownerId === owner.id);
-  const src = avatarSrc(owner);
+  const avatarAi = ownerAvatarListing(db, owner.id);
 
   return (
     <div className="space-y-4">
@@ -105,9 +106,8 @@ export default async function AdminOwnerDetailPage({
 
       <section className="card p-5">
         <div className="flex flex-wrap items-center gap-3">
-          {src ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={src} alt="" className="h-14 w-14 rounded-2xl border border-line object-cover" />
+          {avatarAi ? (
+            <AiLogo slug={avatarAi.slug} logo={avatarAi.logo} color={avatarAi.color} size={56} rounded="rounded-2xl" />
           ) : (
             <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-sm font-extrabold text-brand">
               {owner.initials}

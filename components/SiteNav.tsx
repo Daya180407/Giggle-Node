@@ -19,7 +19,7 @@ const NAV = [
   { href: "/stack", label: "Stack planner", wide: true },
 ];
 
-export type HeaderUser = { id: string; name: string; avatar: string; role: string } | null;
+export type HeaderUser = { id: string; name: string; avatar: string; avatarUrl?: string | null; role: string } | null;
 
 function isActive(pathname: string, href: string) {
   if (href === "/ranking") {
@@ -131,8 +131,13 @@ export default function SiteNav({
               className="flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-2.5 transition hover:border-indigo-200 sm:pr-3"
               title={user.role !== "user" ? "Admin dashboard" : "Your profile"}
             >
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-[11px] font-bold text-white">
-                {user.avatar}
+              <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-[11px] font-bold text-white">
+                {user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={user.avatarUrl} alt="" className="h-full w-full bg-white object-contain p-[9%]" />
+                ) : (
+                  user.avatar
+                )}
               </span>
               <span className="hidden max-w-24 truncate text-sm font-medium sm:block">
                 {user.role !== "user" ? "Admin" : user.name.split(" ")[0]}

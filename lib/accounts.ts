@@ -258,6 +258,15 @@ export async function migrateDb(db: DB): Promise<boolean> {
       user.email = "admin@gigglenode.com";
       changed = true;
     }
+    // The site account is branded as Giggle Node and wears the site logo.
+    if (user.id === "u_admin" && user.name === "GiggleNode Admin") {
+      user.name = "Giggle Node";
+      changed = true;
+    }
+    if (user.id === "u_admin" && !user.avatarUrl) {
+      user.avatarUrl = "/brand/logo-256.webp";
+      changed = true;
+    }
   }
   if (db.settings.siteName === "GigleNode") {
     db.settings = { ...db.settings, siteName: "GiggleNode" };

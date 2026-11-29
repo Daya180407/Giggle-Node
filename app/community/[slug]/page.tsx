@@ -100,6 +100,7 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
   const kinds = allowedCommunityKinds(community);
   const roomMessages = communityMessagesForRoom(db, room.aiId, room.roomId);
   const messages = roomMessages.slice(-100);
+  const avatarFor = new Map(db.users.map((row) => [row.id, row.avatarUrl ?? null]));
   const memberCount = communityMemberCount(db, room.aiId, room.roomId);
   const joined = user ? isCommunityMember(db, user.id, room.aiId, room.roomId) : false;
   const stat = ai ? buildView(db).aiStats.get(ai.id) : undefined;
@@ -237,15 +238,21 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
               const own = user?.id === message.userId;
               const official = Boolean(message.official) || officialUserIds.has(message.userId);
               const showName = !own || official;
+              const avatarUrl = avatarFor.get(message.userId) ?? null;
               return (
                 <div key={message.id} className="mb-2">
                   <div className={`flex items-end gap-1.5 ${own ? "justify-end" : "justify-start"}`}>
                     {own ? null : (
                       <span
-                        className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-teal-600 to-emerald-500 text-[12px] font-bold text-white shadow-sm"
+                        className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-teal-600 to-emerald-500 text-[12px] font-bold text-white shadow-sm"
                         aria-hidden
                       >
-                        {message.avatar || message.userName.slice(0, 1).toUpperCase()}
+                        {avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={avatarUrl} alt="" className="h-full w-full bg-white object-contain p-[9%]" />
+                        ) : (
+                          message.avatar || message.userName.slice(0, 1).toUpperCase()
+                        )}
                       </span>
                     )}
                     <article

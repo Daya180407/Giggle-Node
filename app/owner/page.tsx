@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AiLogo from "@/components/AiLogo";
-import { avatarSrc, ownerChangesFor, aiIdsForOwner, ownerDrafts } from "@/lib/owners";
+import { ownerChangesFor, aiIdsForOwner, ownerDrafts } from "@/lib/owners";
 import { getCurrentOwner } from "@/lib/owner-auth";
 import { refreshDb } from "@/lib/store";
 
@@ -16,7 +16,6 @@ export default async function OwnerDashboardPage() {
   const ais = db.ai.filter((ai) => aiIds.includes(ai.id));
   const pending = ownerChangesFor(db, owner.id, "pending");
   const applied = ownerChangesFor(db, owner.id, "applied");
-  const src = avatarSrc(owner);
 
   return (
     <div className="space-y-4">

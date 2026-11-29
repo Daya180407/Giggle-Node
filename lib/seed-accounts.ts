@@ -7,7 +7,7 @@
 export const SEED_ACCOUNTS = [
   {
     email: "admin@gigglenode.com",
-    name: "GiggleNode Admin",
+    name: "Giggle Node",
     password: "admin12345",
     passwordHash: "pbkdf2$100000$Jd5RERy7ZYPNiZKB0ntFzg==$Uq8Sl12AotBVgjtYqqm3uEjsRZjfb62K5hLkvGECn4M=",
     role: "admin" as const,

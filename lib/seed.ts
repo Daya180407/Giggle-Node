@@ -1385,9 +1385,10 @@ export function buildSeed(): DB {
   // review and vote has to come from a visitor, so no reviewers are pre-seeded.
   users.push({
     id: "u_admin",
-    name: "GiggleNode Admin",
+    name: "Giggle Node",
     email: "admin@gigglenode.com",
     avatar: "G",
+    avatarUrl: "/brand/logo-256.webp",
     role: "admin",
     createdAt: isoDaysAgo(400),
   });

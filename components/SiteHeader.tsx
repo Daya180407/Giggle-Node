@@ -43,7 +43,9 @@ export default async function SiteHeader() {
         </Link>
 
         <SiteNav
-          user={user ? { id: user.id, name: user.name, avatar: user.avatar, role: user.role } : null}
+          user={
+            user ? { id: user.id, name: user.name, avatar: user.avatar, avatarUrl: user.avatarUrl, role: user.role } : null
+          }
           savedCount={savedCount}
           unread={unread}
           extraNav={extraNav}

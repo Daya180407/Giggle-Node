@@ -7,6 +7,8 @@ import HelpfulWidget from "@/components/HelpfulWidget";
 import PricingReport from "@/components/PricingReport";
 import RatingWidget from "@/components/RatingWidget";
 import ReviewDetail from "@/components/ReviewDetail";
+import BadgeSeal from "@/components/BadgeSeal";
+import UserAvatar from "@/components/UserAvatar";
 import { AiLogo, PriceBadge, Stars, Trend } from "@/components/ui";
 import { getApiPricing } from "@/lib/api-pricing";
 import { formatVotes } from "@/lib/format";
@@ -258,13 +260,9 @@ export default async function ModelPage({ params, searchParams }: Props) {
               {reviews.map(({ rating, user: reviewer }) => (
                 <div key={rating.id} className="py-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="grid h-7 w-7 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">
-                      {reviewer?.avatar ?? "U"}
-                    </span>
+                    <UserAvatar user={reviewer ?? { name: "User", avatar: "U" }} size={28} />
                     <span className="text-sm font-semibold">{reviewer?.name ?? "User"}</span>
-                    {reviewer?.verified ? (
-                      <span className="chip bg-emerald-50 text-emerald-700">✓ verified</span>
-                    ) : null}
+                    {reviewer?.verified ? <BadgeSeal kind="verified" size={16} /> : null}
                     <Stars value={rating.stars} size={15} />
                     {rating.lastEditedAt ? (
                       <span className="chip bg-slate-100 text-slate-500">edited</span>

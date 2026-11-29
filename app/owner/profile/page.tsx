@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { saveOwnerProfileAction } from "@/app/owner-actions";
-import OwnerAvatarForm from "@/components/owner/OwnerAvatarForm";
+import AiLogo from "@/components/AiLogo";
 import { getCurrentOwner } from "@/lib/owner-auth";
-import { avatarSrc, aiIdsForOwner, verifiedOwnerFor } from "@/lib/owners";
+import { aiIdsForOwner, ownerAvatarListing, verifiedOwnerFor } from "@/lib/owners";
 import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +34,7 @@ export default async function OwnerProfilePage({
   const db = await refreshDb();
   const aiIds = aiIdsForOwner(db, owner.id);
   const allVerified = aiIds.length > 0 && aiIds.every((id) => verifiedOwnerFor(db, id)?.id === owner.id);
+  const avatarAi = ownerAvatarListing(db, owner.id);
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -57,8 +58,22 @@ export default async function OwnerProfilePage({
           </p>
         ) : null}
 
-        <div className="mt-4 border-t border-line pt-4">
-          <OwnerAvatarForm src={avatarSrc(owner)} initials={owner.initials} />
+        <div className="mt-4 flex items-center gap-4 border-t border-line pt-4">
+          {avatarAi ? (
+            <AiLogo slug={avatarAi.slug} logo={avatarAi.logo} color={avatarAi.color} size={64} rounded="rounded-2xl" />
+          ) : (
+            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-brand-soft text-lg font-extrabold text-brand">
+              {owner.initials}
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">Profile picture</p>
+            <p className="text-[11px] leading-relaxed text-muted">
+              {avatarAi
+                ? `Your picture is the ${avatarAi.name} logo, taken from the listing you own.`
+                : "A picture appears once a listing is linked to this login."}
+            </p>
+          </div>
         </div>
 
         <form action={saveOwnerProfileAction} className="mt-4 space-y-3 border-t border-line pt-4">

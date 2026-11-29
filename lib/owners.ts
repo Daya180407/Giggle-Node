@@ -153,6 +153,18 @@ export function avatarSrc(owner: OwnerAccount): string {
   return `/api/owner/avatar/${owner.id}?v=${owner.avatarVersion ?? 1}`;
 }
 
+/**
+ * An owner's profile picture is the logo of the listing they own, so the
+ * dashboard and public surfaces show the product mark instead of an upload.
+ */
+export function ownerAvatarListing(db: DB, ownerId: string): Ai | null {
+  const grant = (db.aiOwners ?? [])
+    .filter((row) => row.ownerId === ownerId)
+    .sort((a, b) => +new Date(a.grantedAt) - +new Date(b.grantedAt))[0];
+  if (!grant) return null;
+  return db.ai.find((row) => row.id === grant.aiId) ?? null;
+}
+
 /* ------------------------------ ownership ------------------------------ */
 
 export function grantRowsFor(db: DB, ownerId: string): AiOwner[] {

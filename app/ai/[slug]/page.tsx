@@ -10,6 +10,8 @@ import EmbedBadge from "@/components/EmbedBadge";
 import RatingTrend from "@/components/RatingTrend";
 import AiCard from "@/components/AiCard";
 import AiQuickRate from "@/components/AiQuickRate";
+import BadgeSeal from "@/components/BadgeSeal";
+import UserAvatar from "@/components/UserAvatar";
 import HelpfulWidget from "@/components/HelpfulWidget";
 import { ApiPricingInline } from "@/components/ApiPricing";
 import CopyButton from "@/components/CopyButton";
@@ -815,13 +817,9 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
                 return (
                   <div key={rating.id} className="py-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="grid h-7 w-7 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">
-                        {reviewer?.avatar ?? "U"}
-                      </span>
+                      <UserAvatar user={reviewer ?? { name: "GiggleNode user", avatar: "U" }} size={28} />
                       <span className="text-sm font-semibold">{reviewer?.name ?? "GiggleNode user"}</span>
-                      {reviewer?.verified ? (
-                        <span className="chip bg-emerald-50 text-emerald-700">✓ Verified account</span>
-                      ) : null}
+                      {reviewer?.verified ? <BadgeSeal kind="verified" size={16} /> : null}
                       <Stars value={rating.stars} size={15} />
                       <span className="ml-auto text-xs text-muted">{timeAgo(rating.updatedAt)}</span>
                     </div>
@@ -835,7 +833,8 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
                     ) : null}
                     {(replies.get(rating.id) ?? []).map((reply) => (
                       <div key={reply.id} className="mt-2 border-l-2 border-brand pl-3">
-                        <p className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-brand">
+                        <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-brand">
+                          <AiLogo slug={ai.slug} logo={ai.logo} color={ai.color} size={18} rounded="rounded-md" />
                           Reply from {reply.vendorName}
                         </p>
                         <p className="mt-0.5 text-xs leading-relaxed text-slate-700">{reply.body}</p>

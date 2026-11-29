@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ownerLogoutAction } from "@/app/owner-actions";
+import AiLogo from "@/components/AiLogo";
 import { getCurrentOwner } from "@/lib/owner-auth";
-import { avatarSrc } from "@/lib/owners";
+import { ownerAvatarListing } from "@/lib/owners";
+import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,16 +22,15 @@ const LINKS = [
 
 export default async function OwnerLayout({ children }: { children: ReactNode }) {
   const owner = await getCurrentOwner();
-  const src = owner ? avatarSrc(owner) : "";
+  const avatarAi = owner ? ownerAvatarListing(await refreshDb(), owner.id) : null;
 
   return (
     <div className="mx-auto max-w-[1100px] px-3 py-6 sm:px-6">
       {owner ? (
         <header className="card mb-5 p-4">
           <div className="flex flex-wrap items-center gap-3">
-            {src ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={src} alt="" className="h-12 w-12 rounded-2xl border border-line object-cover" />
+            {avatarAi ? (
+              <AiLogo slug={avatarAi.slug} logo={avatarAi.logo} color={avatarAi.color} size={48} rounded="rounded-2xl" />
             ) : (
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-sm font-extrabold text-brand">
                 {owner.initials}
