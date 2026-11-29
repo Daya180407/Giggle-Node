@@ -12,7 +12,9 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:payments": "rm -rf .test-build && tsc scripts/payments.test.ts --outDir .test-build --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-build/scripts/payments.test.js",
-    "test:ads": "rm -rf .test-ads && tsc scripts/ads-fill.test.ts --outDir .test-ads --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-ads/scripts/ads-fill.test.js"
+    "test:ads": "rm -rf .test-ads && tsc scripts/ads-fill.test.ts --outDir .test-ads --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-ads/scripts/ads-fill.test.js",
+    "test:d1": "rm -rf .test-d1 && tsc scripts/d1-metrics.test.ts --outDir .test-d1 --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-d1/scripts/d1-metrics.test.js",
+    "test:d1:live": "node scripts/d1-harness/run.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "1.20.12",

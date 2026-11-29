@@ -232,6 +232,24 @@ export function rotationFor(
   return rotation;
 }
 
+/**
+ * Overlays the recorded totals onto a pool.
+ *
+ * The recorded number wins when it is ahead of the document counter, so a restart
+ * (or a Worker instance that never saw the document write) cannot re-serve budget
+ * that was already delivered. The fill chain calls this with D1 totals before it
+ * selects, which is what makes pacing read persisted numbers rather than memory.
+ */
+export function overlayDelivered(
+  pool: AdInventory[],
+  totals: Map<string, { impressions: number }>,
+): AdInventory[] {
+  return pool.map((item) => {
+    const counter = totals.get(`${item.kind}:${item.id}`);
+    return counter ? { ...item, delivered: Math.max(item.delivered, counter.impressions) } : item;
+  });
+}
+
 /** One ad for one slot. `slotIndex` rotates through the weighted cycle. */
 export function selectAd(pool: AdInventory[], now = new Date(), slotIndex = 0): AdInventory | null {
   const rotation = rotationFor(pool, now, Math.max(1, Math.abs(Math.trunc(slotIndex)) + 1));

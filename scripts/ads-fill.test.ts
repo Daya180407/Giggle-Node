@@ -4,6 +4,7 @@ import {
   AD_SURFACES,
   checkEligibility,
   isAdSurfaceKey,
+  overlayDelivered,
   pacingAllowance,
   rotationFor,
   selectAd,
@@ -146,6 +147,20 @@ test("selectAd rotates deterministically through the cycle", () => {
   assert.notEqual(first.id, second.id);
   assert.equal(selectAd([], NOW, 0), null);
   assert.equal(selectAd([inventory({ active: false })], NOW, 0), null);
+});
+
+test("recorded totals override a stale document counter but never reduce it", () => {
+  const stale = inventory({ id: "cad_stale", delivered: 0 });
+  const ahead = inventory({ id: "cad_ahead", delivered: 500 });
+  const totals = new Map([
+    ["chat:cad_stale", { impressions: 250 }],
+    ["chat:cad_ahead", { impressions: 100 }],
+  ]);
+  const pool = overlayDelivered([stale, ahead], totals);
+  assert.equal(pool[0].delivered, 250);
+  assert.equal(pool[1].delivered, 500);
+  // Untouched inventory keeps its own value.
+  assert.equal(overlayDelivered([inventory({ id: "cad_other", delivered: 7 })], totals)[0].delivered, 7);
 });
 
 test("diagnostics explain why a surface is empty", () => {

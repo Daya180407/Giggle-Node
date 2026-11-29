@@ -3,6 +3,7 @@ import { chatAdCreative, chatAdDestination, chatAdEnded, chatAdScheduled, chatAd
 import { countersForMany, type AdCounter } from "./admetrics";
 import {
   AD_SURFACES,
+  overlayDelivered,
   rotationFor,
   surfaceDiagnostics,
   type AdInventory,
@@ -134,11 +135,7 @@ export async function buildAdPool(db: DB, surfaceKey: AdSurfaceKey): Promise<AdI
   // D1 overrides the document: max() keeps a brand-new deployment from re-serving
   // budget that only the document had recorded, while D1 wins once it is ahead.
   const totals = await countersForMany(pool.map((item) => ({ kind: item.kind, id: item.id })));
-  for (const item of pool) {
-    const counter = totals.get(`${item.kind}:${item.id}`);
-    if (counter) item.delivered = Math.max(item.delivered, counter.impressions);
-  }
-  return pool;
+  return overlayDelivered(pool, totals);
 }
 
 function toServedAd(item: AdInventory, surface: AdSurfaceKey, counter: AdCounter): ServedAd {

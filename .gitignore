@@ -20,3 +20,4 @@ server.log
 server.pid
 .test-build/
 .test-ads/
+.test-d1/
