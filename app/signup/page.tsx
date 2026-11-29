@@ -5,6 +5,7 @@ import GoogleSignInButton from "@/components/GoogleSignInButton";
 import SignupForm from "@/components/SignupForm";
 import { getCurrentUser } from "@/lib/auth";
 import { googleReady } from "@/lib/google-auth";
+import { mailerConfigured } from "@/lib/mailer";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
@@ -20,6 +21,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   const user = await getCurrentUser();
   if (user) redirect("/profile");
   const settings = getSiteSettings(readDb());
+  const mailOn = mailerConfigured();
   const googleOn = settings.allowSignups && googleReady(settings);
 
   return (
@@ -33,7 +35,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
             : "New account creation is temporarily paused by the administrator."}
         </p>
         <div className="mt-5">
-          {settings.allowSignups ? (
+          {settings.allowSignups && mailOn ? (
             <>
               {googleOn ? (
                 <>
@@ -51,7 +53,9 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
               <p className="font-semibold">Signups are paused</p>
               <p className="mt-1 text-xs leading-relaxed">
-                You can still log in with an existing account. If you need access, contact {settings.supportEmail}.
+                {settings.allowSignups
+                  ? `Email delivery is not set up yet, so new accounts cannot be verified. Please contact ${settings.supportEmail}.`
+                  : `New account creation is temporarily paused by the administrator. Please contact ${settings.supportEmail} if you need access.`}
               </p>
               <Link href="/login" className="btn btn-ghost mt-3 !py-2 text-xs">
                 Go to login

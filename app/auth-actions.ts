@@ -22,6 +22,14 @@ import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 function showFallbackLink() {
   return !mailerConfigured() && process.env.NODE_ENV !== "production";
 }
+
+/**
+ * Without a mail provider a verification, reset or login link can never reach
+ * the user, so the flows stop before they create an unusable account or a
+ * token nobody can open.
+ */
+const MAIL_UNAVAILABLE =
+  "Email delivery is not configured on this site yet, so this is unavailable. Please contact the site team.";
 import { queueEmail, renderTemplate } from "@/lib/notify";
 import { getSiteSettings } from "@/lib/settings";
 import { flushPendingWrites, mutateDb, readDb, refreshDb, uid } from "@/lib/store";
@@ -230,6 +238,7 @@ export async function magicLinkAction(_prev: AuthState, formData: FormData): Pro
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const next = safeNext(String(formData.get("next") ?? "/"));
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Please enter a valid email address." };
+  if (!mailerConfigured()) return { ok: false, error: MAIL_UNAVAILABLE };
 
   const db = await refreshDb();
   const settings = getSiteSettings(db);
@@ -331,6 +340,14 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   if (db.users.some((u) => u.email.toLowerCase() === email)) {
     return { ok: false, error: "This email is already registered. Please log in." };
   }
+  // Creating the row without a way to send its verification link would leave
+  // the account permanently unverified, so refuse before writing anything.
+  if (!mailerConfigured()) {
+    return {
+      ok: false,
+      error: "New signups are paused because email delivery is not configured yet. Please contact the site team.",
+    };
+  }
 
   const ip = await requestIp();
   const passwordHash = await hashPassword(password);
@@ -376,6 +393,7 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
 export async function resendVerificationAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Please enter a valid email address." };
+  if (!mailerConfigured()) return { ok: false, error: MAIL_UNAVAILABLE };
 
   const ip = await requestIp();
   const db = await refreshDb();
@@ -407,6 +425,7 @@ export async function resendVerificationAction(_prev: AuthState, formData: FormD
 export async function forgotPasswordAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Please enter a valid email address." };
+  if (!mailerConfigured()) return { ok: false, error: MAIL_UNAVAILABLE };
 
   const ip = await requestIp();
   const db = await refreshDb();

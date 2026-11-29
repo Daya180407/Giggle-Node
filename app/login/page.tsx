@@ -6,6 +6,7 @@ import LoginForm from "@/components/LoginForm";
 import MagicLinkForm from "@/components/MagicLinkForm";
 import { getCurrentUser } from "@/lib/auth";
 import { GOOGLE_ERRORS, googleReady } from "@/lib/google-auth";
+import { mailerConfigured } from "@/lib/mailer";
 import { isStaffRole, resolveRoles } from "@/lib/roles";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
@@ -35,6 +36,7 @@ export default async function LoginPage({
   }
   const settings = getSiteSettings(readDb());
   const googleOn = googleReady(settings);
+  const mailOn = mailerConfigured();
   const googleError = error ? GOOGLE_ERRORS[error] : undefined;
 
   return (
@@ -98,11 +100,19 @@ export default async function LoginPage({
 
         {settings.security.magicLink ? (
           <div className="mt-5 border-t border-line pt-4">
-            <p className="mb-2 text-[11px] leading-relaxed text-muted">
-              No password needed — we email a single-use login link from our own server. No Google or other account
-              provider is involved.
-            </p>
-            <MagicLinkForm next={next} />
+            {mailOn ? (
+              <>
+                <p className="mb-2 text-[11px] leading-relaxed text-muted">
+                  No password needed — we email a single-use login link from our own server. No Google or other account
+                  provider is involved.
+                </p>
+                <MagicLinkForm next={next} />
+              </>
+            ) : (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+                Email login links are unavailable until email delivery is configured. Use your password above.
+              </p>
+            )}
           </div>
         ) : null}
 
