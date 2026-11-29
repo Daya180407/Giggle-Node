@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3B82F6"/><stop offset="1" stop-color="#1D4ED8"/></linearGradient>
+<linearGradient id="green" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#22C55E"/><stop offset="1" stop-color="#15803D"/></linearGradient>
+<linearGradient id="violet" x1="0" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#6D28D9"/></linearGradient>
+<linearGradient id="gold" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#FFE066"/><stop offset="0.35" stop-color="#FFD700"/><stop offset="1" stop-color="#B8860B"/></linearGradient>
+<radialGradient id="gloss" cx="0.3" cy="0.22" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/><stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.08"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0.62" stop-color="#FFD700" stop-opacity="0.55"/><stop offset="1" stop-color="#FFD700" stop-opacity="0"/></radialGradient>
+</defs>
+
+<!-- 1 Verified User -->
+<g>
+<path d="M 296.00 118.00 L 351.87 161.11 L 421.87 170.13 L 430.89 240.13 L 474.00 296.00 L 430.89 351.87 L 421.87 421.87 L 351.87 430.89 L 296.00 474.00 L 240.13 430.89 L 170.13 421.87 L 161.11 351.87 L 118.00 296.00 L 161.11 240.13 L 170.13 170.13 L 240.13 161.11 Z" fill="url(#blue)" stroke="url(#blue)" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 296.00 118.00 L 351.87 161.11 L 421.87 170.13 L 430.89 240.13 L 474.00 296.00 L 430.89 351.87 L 421.87 421.87 L 351.87 430.89 L 296.00 474.00 L 240.13 430.89 L 170.13 421.87 L 161.11 351.87 L 118.00 296.00 L 161.11 240.13 L 170.13 170.13 L 240.13 161.11 Z" fill="url(#gloss)" stroke="none"/>
+<circle cx="296" cy="296" r="139" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="4"/>
+<path d="M 238 300 L 276 340 L 356 250" fill="none" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+
+<!-- 2 Top Reviewer -->
+<g transform="translate(728 296)">
+<path d="M -145 -170 C -105 -182 -50 -182 0 -182 C 50 -182 105 -182 145 -170 C 152 -167 154 -156 151 -144 C 145 -60 141 20 120 68 C 102 116 58 152 0 178 C -58 152 -102 116 -120 68 C -141 20 -145 -60 -151 -144 C -154 -156 -152 -167 -145 -170 Z" fill="url(#green)"/>
+<path d="M -145 -170 C -105 -182 -50 -182 0 -182 C 50 -182 105 -182 145 -170 C 152 -167 154 -156 151 -144 C 145 -60 141 20 120 68 C 102 116 58 152 0 178 C -58 152 -102 116 -120 68 C -141 20 -145 -60 -151 -144 C -154 -156 -152 -167 -145 -170 Z" fill="url(#gloss)"/>
+<path d="M -145 -170 C -105 -182 -50 -182 0 -182 C 50 -182 105 -182 145 -170 C 152 -167 154 -156 151 -144 C 145 -60 141 20 120 68 C 102 116 58 152 0 178 C -58 152 -102 116 -120 68 C -141 20 -145 -60 -151 -144 C -154 -156 -152 -167 -145 -170 Z" transform="scale(0.855)" fill="none" stroke="#86EFAC" stroke-opacity="0.85" stroke-width="6"/>
+<path d="M 0.00 -108.00 L 22.34 -46.74 L 87.50 -44.43 L 36.14 -4.26 L 54.08 58.43 L 0.00 22.00 L -54.08 58.43 L -36.14 -4.26 L -87.50 -44.43 L -22.34 -46.74 Z" fill="#FFFFFF"/>
+</g>
+
+<!-- 3 AI Owner -->
+<g transform="translate(296 728)">
+<rect x="-158" y="-158" width="316" height="316" rx="74" fill="url(#violet)"/>
+<rect x="-158" y="-158" width="316" height="316" rx="74" fill="url(#gloss)"/>
+<rect x="-147" y="-147" width="294" height="294" rx="65" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="4"/>
+<circle cx="-84" cy="-14" r="21" fill="#FFFFFF"/>
+<circle cx="84" cy="-14" r="21" fill="#FFFFFF"/>
+<rect x="-73" y="-84" width="146" height="128" rx="48" fill="#FFFFFF"/>
+<circle cx="-29" cy="-27" r="16" fill="#6D28D9"/>
+<circle cx="29" cy="-27" r="16" fill="#6D28D9"/>
+</g>
+
+<!-- 4 GiggleNode Elite -->
+<g>
+<circle cx="728" cy="728" r="215" fill="url(#glow)"/>
+<path d="M 728.00 550.00 L 775.59 581.54 L 832.63 583.99 L 852.59 637.48 L 897.29 672.99 L 882.00 728.00 L 897.29 783.01 L 852.59 818.52 L 832.63 872.01 L 775.59 874.46 L 728.00 906.00 L 680.41 874.46 L 623.37 872.01 L 603.41 818.52 L 558.71 783.01 L 574.00 728.00 L 558.71 672.99 L 603.41 637.48 L 623.37 583.99 L 680.41 581.54 Z" fill="url(#gold)" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round"/>
+<path d="M 728.00 550.00 L 775.59 581.54 L 832.63 583.99 L 852.59 637.48 L 897.29 672.99 L 882.00 728.00 L 897.29 783.01 L 852.59 818.52 L 832.63 872.01 L 775.59 874.46 L 728.00 906.00 L 680.41 874.46 L 623.37 872.01 L 603.41 818.52 L 558.71 783.01 L 574.00 728.00 L 558.71 672.99 L 603.41 637.48 L 623.37 583.99 L 680.41 581.54 Z" fill="url(#gloss)" stroke="none"/>
+<circle cx="728" cy="728" r="136" fill="none" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="5"/>
+<g transform="translate(728 728)">
+<path d="M -51 -58 L -55 -108 L -23 -90 L 0 -125 L 23 -90 L 55 -108 L 51 -58 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 33 -33 A 49 49 0 1 0 35 35 L 35 12 L 2 12" transform="translate(0 50)" fill="none" stroke="#FFFFFF" stroke-width="29" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+</g>
+</svg>
