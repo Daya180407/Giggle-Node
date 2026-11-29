@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { actionOriginAllowed, isServerActionRequest } from "./lib/allowed-origins";
+import {
+  actionOriginAllowed,
+  isServerActionRequest,
+  originHost,
+  publicHostFor,
+} from "./lib/allowed-origins";
 
 /**
  * Rejects a Server Action POST that comes from a foreign site with a clear 403.
@@ -9,20 +14,36 @@ import { actionOriginAllowed, isServerActionRequest } from "./lib/allowed-origin
  * `next.config.ts` (`experimental.serverActions.allowedOrigins`), so a proxy
  * that forwards to an internal host while keeping the public host in `Origin`
  * keeps working, and anything else is refused before any action code runs.
+ *
+ * The same proxy hop loses the public host for everything it forwards. Next
+ * builds `redirect()` Locations, canonical URLs and the links inside
+ * verification/reset email from `x-forwarded-host`, so an edge that forwards to
+ * `localhost:3000` would send a real browser to `https://localhost:3000/...`.
+ * When the forwarded host is internal, put the site's own public host back on
+ * the request; a genuinely public forwarded host is left untouched.
  */
 export function middleware(request: NextRequest) {
-  if (!isServerActionRequest(request.method, request.headers)) return NextResponse.next();
-
   const origin = request.headers.get("origin");
-  if (!origin) return NextResponse.next();
+  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
 
-  const requestHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (actionOriginAllowed(origin, requestHost)) return NextResponse.next();
+  if (isServerActionRequest(request.method, request.headers) && origin) {
+    if (!actionOriginAllowed(origin, forwardedHost)) {
+      return new NextResponse("Blocked cross-origin Server Action request.", {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+  }
 
-  return new NextResponse("Blocked cross-origin Server Action request.", {
-    status: 403,
-    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
-  });
+  const publicHost = publicHostFor(origin, forwardedHost);
+  if (publicHost && originHost(forwardedHost) !== publicHost) {
+    const headers = new Headers(request.headers);
+    headers.set("x-forwarded-host", publicHost);
+    headers.set("host", publicHost);
+    return NextResponse.next({ request: { headers } });
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {

@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { publicHostFor } from "./allowed-origins";
 import { getSiteSettings } from "./settings";
 import { readDb } from "./store";
 import type { SiteSettings } from "./types";
@@ -26,15 +27,19 @@ export function googleReady(settings: SiteSettings = getSiteSettings(readDb())):
   );
 }
 
-/** Absolute origin of the current request, honouring the proxy headers. */
+/**
+ * Absolute origin of the current request, honouring the proxy headers. A proxy
+ * hop that forwards to an internal address would otherwise hand Google a
+ * localhost callback URL, so fall back to the site's configured public host.
+ */
 export async function requestOrigin(): Promise<string> {
   const headerList = await headers();
   const proto = headerList.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-  const host =
-    headerList.get("x-forwarded-host")?.split(",")[0]?.trim() ||
-    headerList.get("host") ||
-    "localhost:3000";
-  return `${proto}://${host}`;
+  const host = publicHostFor(
+    headerList.get("origin"),
+    headerList.get("x-forwarded-host") ?? headerList.get("host"),
+  );
+  return `${proto}://${host ?? "gigglenode.com"}`;
 }
 
 export async function googleCallbackUrl(): Promise<string> {

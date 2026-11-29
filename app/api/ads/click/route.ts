@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatAdDestination, isChatAdLive, placementDestination } from "@/lib/ads";
 import { recordClick } from "@/lib/admetrics";
 import { isPlacementLive } from "@/lib/sponsors";
+import { requestPublicOrigin } from "@/lib/request-origin";
 import { mutateDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -45,5 +46,5 @@ export async function GET(request: Request) {
     await recordClick({ kind: kind === "chat" ? "chat" : "placement", id }).catch(() => undefined);
   }
 
-  return NextResponse.redirect(new URL(destination, request.url));
+  return NextResponse.redirect(new URL(destination, await requestPublicOrigin()));
 }

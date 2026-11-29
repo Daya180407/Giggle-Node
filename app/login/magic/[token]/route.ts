@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { startSession } from "@/lib/auth";
 import { sha256Hex, timingSafeEqual } from "@/lib/crypto";
 import { isStaffRole, resolveRoles } from "@/lib/roles";
+import { requestPublicOrigin } from "@/lib/request-origin";
 import { flushPendingWrites, mutateDb, readDb, refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -10,11 +11,12 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const url = new URL(request.url);
+  const origin = await requestPublicOrigin();
   const rawNext = url.searchParams.get("next") ?? "/";
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
 
   if (!token || token.length < 20) {
-    return NextResponse.redirect(new URL("/login?magic=invalid", request.url));
+    return NextResponse.redirect(new URL("/login?magic=invalid", origin));
   }
 
   await refreshDb();
@@ -30,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       timingSafeEqual(row.loginTokenHash!, tokenHash) &&
       !row.banned,
   );
-  if (!user) return NextResponse.redirect(new URL("/login?magic=invalid", request.url));
+  if (!user) return NextResponse.redirect(new URL("/login?magic=invalid", origin));
 
   // Single use: the token is cleared before the session cookie is written.
   mutateDb((draft) => {
@@ -46,5 +48,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   await startSession(user.id);
   const staff = isStaffRole(user.role, resolveRoles(db.roles));
   const target = next.startsWith("/admin") && !staff ? "/" : next;
-  return NextResponse.redirect(new URL(target, request.url));
+  return NextResponse.redirect(new URL(target, origin));
 }

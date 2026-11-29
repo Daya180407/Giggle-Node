@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchCashfreeOrder } from "@/lib/cashfree";
 import { completePayment, failPayment } from "@/lib/payment-flow";
 import { cashfreeEnabled } from "@/lib/payments";
+import { requestPublicOrigin } from "@/lib/request-origin";
 import { getSiteSettings } from "@/lib/settings";
 import { refreshDb } from "@/lib/store";
 
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const origin = url.origin;
+  const origin = await requestPublicOrigin();
   const paymentId = url.searchParams.get("p") ?? "";
   const orderId = url.searchParams.get("order_id") ?? "";
 
