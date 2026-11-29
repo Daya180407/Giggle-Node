@@ -1829,6 +1829,9 @@ export async function deleteUserAction(formData: FormData) {
     db.bookmarks = db.bookmarks.filter((b) => b.userId !== id);
     db.follows = db.follows.filter((f) => f.userId !== id);
     db.communityMessages = (db.communityMessages ?? []).filter((message) => message.userId !== id);
+    // A removed account must not keep showing up as a community member or stay banned.
+    db.communityMembers = (db.communityMembers ?? []).filter((member) => member.userId !== id);
+    db.communityBans = (db.communityBans ?? []).filter((ban) => ban.userId !== id);
     logAdminAction(db, admin, "deleted", `User: ${user.email}`, `${user.name} and their activity removed`);
   });
   revalidatePath("/admin/users");

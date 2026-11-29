@@ -177,11 +177,15 @@ export function communityMessagesForRoom(db: DB, aiId: string, roomId: string | 
  */
 export function communityMemberIds(db: DB, aiId: string, roomId: string | null): Set<string> {
   const ids = new Set<string>();
+  // Rows can outlive their account (for example after an older admin deletion).
+  const users = new Set(db.users.map((row) => row.id));
   for (const row of db.communityMembers ?? []) {
-    if (row.aiId === aiId && (row.roomId ?? null) === roomId) ids.add(row.userId);
+    if (row.aiId === aiId && (row.roomId ?? null) === roomId && users.has(row.userId)) ids.add(row.userId);
   }
   for (const message of db.communityMessages ?? []) {
-    if (message.aiId === aiId && (message.roomId ?? null) === roomId) ids.add(message.userId);
+    if (message.aiId === aiId && (message.roomId ?? null) === roomId && users.has(message.userId)) {
+      ids.add(message.userId);
+    }
   }
   return ids;
 }
@@ -189,7 +193,9 @@ export function communityMemberIds(db: DB, aiId: string, roomId: string | null):
 /** Member ids keyed by roomSummaryKey, for the community list. */
 export function communityMemberIdsByRoom(db: DB): Map<string, Set<string>> {
   const rooms = new Map<string, Set<string>>();
+  const users = new Set(db.users.map((row) => row.id));
   const add = (aiId: string, roomId: string | null | undefined, userId: string) => {
+    if (!users.has(userId)) return;
     const key = roomSummaryKey(aiId, roomId);
     const ids = rooms.get(key) ?? new Set<string>();
     ids.add(userId);
