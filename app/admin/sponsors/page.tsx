@@ -15,6 +15,7 @@ import DeleteButton from "@/components/admin/DeleteButton";
 import SponsorPlacementForm from "@/components/admin/SponsorPlacementForm";
 import { AiLogo, Stars } from "@/components/ui";
 import { categoryName, getCategories } from "@/lib/categories";
+import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
 import { requireAreaPage } from "@/lib/permissions";
 import { buildView, rankedAis } from "@/lib/rank";
 import { getSiteSettings } from "@/lib/settings";
@@ -29,6 +30,9 @@ import {
   sponsorPrices,
   sponsorRevenue,
   sponsorEnded,
+  sponsorSlotAvailabilityMap,
+  sponsorSlotsFor,
+  sponsorToday,
 } from "@/lib/sponsors";
 import { readDb } from "@/lib/store";
 
@@ -46,6 +50,8 @@ const ERRORS: Record<string, string> = {
   target: "Pick the AI, app or software you want to promote.",
   list: "That list does not match the chosen listing type. Pick an AI list for an AI, or an app list for an app.",
   slot: "Pick a valid position.",
+  slot_booked: "That position is already booked for another advertiser. Pick a free position or pause the existing booking first.",
+  unpaid: "Payment is not confirmed yet. Mark the manual transfer paid in Payments, then approve the booking.",
 };
 
 export default async function AdminSponsorsPage({
@@ -69,6 +75,7 @@ export default async function AdminSponsorsPage({
   const catName = (slug: string) => categories.find((category) => category.slug === slug)?.name ?? categoryName(slug);
   const settings = getSiteSettings(db);
   const currency = settings.appearance.currency;
+  const rate = inrPerUsd(settings.appearance);
   const prices = sponsorPrices(db);
   const apps = allApps(db.customApps);
   const placements = [...(db.sponsorPlacements ?? [])].sort(
@@ -78,6 +85,18 @@ export default async function AdminSponsorsPage({
   const pendingRequests = requests.filter((request) => request.status === "pending");
   const liveCount = placements.filter((placement) => isPlacementLive(placement)).length;
   const revenue = sponsorRevenue(db);
+  const availability = sponsorSlotAvailabilityMap(db, sponsorToday());
+  const occupancyLists = [
+    { key: "all", label: "All AI leaderboard", targetType: "ai" as const },
+    { key: "trending", label: "Trending (homepage)", targetType: "ai" as const },
+    ...categories.map((category) => ({ key: category.slug, label: category.name, targetType: "ai" as const })),
+    { key: "mobile", label: "Mobile apps", targetType: "app" as const },
+    { key: "desktop", label: "PC software", targetType: "app" as const },
+  ].map((list) => {
+    const slots = sponsorSlotsFor(list.targetType, list.key);
+    const bookedSlots = slots.filter((slot) => availability[`${list.key}:${slot.key}`]?.booked);
+    return { ...list, total: slots.length, booked: bookedSlots.length, free: slots.length - bookedSlots.length };
+  });
   const aisForForm = ranked
     .map((s) => ({ id: s.ai.id, name: s.ai.name, categoryName: catName(s.ai.category) }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -176,8 +195,8 @@ export default async function AdminSponsorsPage({
           <div>
             <h3 className="text-sm font-bold">Revenue</h3>
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-              Manual payments only — booked amounts are the amounts you entered on each placement. Pending quotes are
-              requests where the money has not arrived yet.
+              Booked amounts are saved in rupees; the dollar figures are converted at {exchangeRateLabel(rate)}. Pending
+              quotes are requests where the money has not arrived yet.
             </p>
           </div>
           <span className="chip bg-slate-100 text-slate-500">{revenue.monthLabel}</span>
@@ -186,21 +205,21 @@ export default async function AdminSponsorsPage({
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">This month</p>
-            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.monthTotal, currency)}</p>
+            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.monthTotal, currency, rate)}</p>
             <p className="text-[10.5px] text-emerald-800">
               {revenue.monthCount} placement{revenue.monthCount === 1 ? "" : "s"} booked
             </p>
           </div>
           <div className="rounded-xl border border-line bg-slate-50/70 p-3">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">All-time booked</p>
-            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.bookedTotal, currency)}</p>
+            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.bookedTotal, currency, rate)}</p>
             <p className="text-[10.5px] text-muted">
               {revenue.bookedCount} placement{revenue.bookedCount === 1 ? "" : "s"} · {liveCount} live now
             </p>
           </div>
           <div className={`rounded-xl border p-3 ${revenue.pendingTotal ? "border-amber-200 bg-amber-50/60" : "border-line bg-slate-50/70"}`}>
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-700">Pending requests</p>
-            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.pendingTotal, currency)}</p>
+            <p className="mt-1 text-xl font-extrabold text-ink">{money(revenue.pendingTotal, currency, rate)}</p>
             <p className="text-[10.5px] text-amber-800">
               {revenue.pendingCount} request{revenue.pendingCount === 1 ? "" : "s"} waiting
             </p>
@@ -223,10 +242,10 @@ export default async function AdminSponsorsPage({
                 <tr key={row.slot} className="hover:bg-slate-50/60">
                   <td className="p-2 font-medium text-ink">{row.label}</td>
                   <td className="p-2 text-right text-muted">{row.count}</td>
-                  <td className="p-2 text-right font-semibold text-ink">{money(row.booked, currency)}</td>
-                  <td className="p-2 text-right text-slate-600">{money(row.month, currency)}</td>
+                  <td className="p-2 text-right font-semibold text-ink">{money(row.booked, currency, rate)}</td>
+                  <td className="p-2 text-right text-slate-600">{money(row.month, currency, rate)}</td>
                   <td className="p-2 text-right text-amber-700">
-                    {row.pending ? `${money(row.pending, currency)} · ${row.pendingCount}` : "—"}
+                    {row.pending ? `${money(row.pending, currency, rate)} · ${row.pendingCount}` : "—"}
                   </td>
                 </tr>
               ))}
@@ -235,9 +254,9 @@ export default async function AdminSponsorsPage({
               <tr className="border-t border-line bg-slate-50/70 text-xs font-bold text-ink">
                 <td className="p-2">Total</td>
                 <td className="p-2 text-right">{revenue.bookedCount}</td>
-                <td className="p-2 text-right">{money(revenue.bookedTotal, currency)}</td>
-                <td className="p-2 text-right">{money(revenue.monthTotal, currency)}</td>
-                <td className="p-2 text-right text-amber-700">{money(revenue.pendingTotal, currency)}</td>
+                <td className="p-2 text-right">{money(revenue.bookedTotal, currency, rate)}</td>
+                <td className="p-2 text-right">{money(revenue.monthTotal, currency, rate)}</td>
+                <td className="p-2 text-right text-amber-700">{money(revenue.pendingTotal, currency, rate)}</td>
               </tr>
             </tfoot>
           </table>
@@ -248,10 +267,10 @@ export default async function AdminSponsorsPage({
       <section className="card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold">Sponsorship requests</h3>
+            <h3 className="text-sm font-bold">Self-serve bookings</h3>
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-              Sent from the public sponsor form with the quoted price. Approving goes live for 30 days — confirm the
-              manual payment first.
+              The advertiser sets the product, position, creative and dates. Online payments book themselves; a manual
+              transfer appears here as paid-only after you confirm it in Payments — then approve it to go live.
             </p>
           </div>
           <span className={`chip ${pendingRequests.length ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
@@ -290,17 +309,47 @@ export default async function AdminSponsorsPage({
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-extrabold text-ink">{money(request.price, currency)}</p>
-                    <p className="text-[10px] text-muted">quoted · 30 days</p>
+                    <p className="text-sm font-extrabold text-ink">{money(request.price, currency, rate)}</p>
+                    <p className="text-[10px] text-muted">
+                      {request.kind === "chat" ? `${(request.viewsPurchased ?? 0).toLocaleString("en-IN")} views` : "30 days"}
+                    </p>
                   </div>
                 </div>
 
                 <div className="mt-2 flex flex-wrap gap-1">
                   <span className="chip bg-white text-slate-600">
+                    {request.kind === "chat" ? "Chat campaign" : "List placement"}
+                  </span>
+                  <span className="chip bg-white text-slate-600">
                     {request.targetType === "ai" ? "AI" : "App"}: {request.targetName}
                   </span>
-                  <span className="chip bg-white text-slate-600">{placementListLabel(request, catName)}</span>
-                  <span className="chip bg-white text-slate-600">{slot?.short ?? request.slot}</span>
+                  {request.kind === "chat" ? (
+                    <span className="chip bg-white text-slate-600">
+                      ₹{(request.cpm ?? 0).toLocaleString("en-IN")} CPM
+                    </span>
+                  ) : (
+                    <>
+                      <span className="chip bg-white text-slate-600">{placementListLabel(request, catName)}</span>
+                      <span className="chip bg-white text-slate-600">{slot?.short ?? request.slot}</span>
+                    </>
+                  )}
+                  <span
+                    className={`chip ${
+                      request.paymentStatus === "paid"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-rose-50 text-rose-600"
+                    }`}
+                  >
+                    {request.paymentStatus === "paid" ? "Paid" : "Unpaid"}
+                  </span>
+                  {request.manageToken ? (
+                    <Link
+                      href={`/sponsor/manage/${request.manageToken}`}
+                      className="chip bg-white font-semibold text-brand"
+                    >
+                      Advertiser view ↗
+                    </Link>
+                  ) : null}
                   <span className="chip bg-white text-slate-400">{request.createdAt.slice(0, 10)}</span>
                 </div>
 
@@ -323,9 +372,19 @@ export default async function AdminSponsorsPage({
                       placeholder="Payment received, invoice no…"
                     />
                   </div>
-                  <button name="decision" value="approve" className="btn btn-primary !py-1.5 text-xs">
-                    Approve &amp; go live
-                  </button>
+                  {request.paymentStatus === "paid" ? (
+                    <button name="decision" value="approve" className="btn btn-primary !py-1.5 text-xs">
+                      Approve &amp; go live
+                    </button>
+                  ) : (
+                    <Link
+                      href="/admin/payments"
+                      className="btn border border-amber-200 bg-amber-50 !py-1.5 text-xs text-amber-800"
+                      title="Confirm the manual transfer first, then approve"
+                    >
+                      Confirm payment first
+                    </Link>
+                  )}
                   <button name="decision" value="reject" className="btn btn-ghost !py-1.5 text-xs text-rose-600">
                     Reject
                   </button>
@@ -353,7 +412,7 @@ export default async function AdminSponsorsPage({
                       {request.company} · {request.targetName}
                     </span>
                     <span className="text-muted">
-                      {slotMeta(request.slot)?.short ?? request.slot} · {money(request.price, currency)}
+                      {slotMeta(request.slot)?.short ?? request.slot} · {money(request.price, currency, rate)}
                     </span>
                     <span
                       className={`chip ${
@@ -374,13 +433,45 @@ export default async function AdminSponsorsPage({
         ) : null}
       </section>
 
+      {/* Slot occupancy */}
+      <section className="card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">Slot availability</h3>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Checked for today. A booked position is exclusive — the public form disables it and shows its end date.
+            </p>
+          </div>
+          <span className="chip bg-slate-100 text-slate-500">
+            {occupancyLists.reduce((sum, row) => sum + row.booked, 0)} booked ·{" "}
+            {occupancyLists.reduce((sum, row) => sum + row.free, 0)} free
+          </span>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {occupancyLists.map((row) => (
+            <div key={row.key} className="rounded-xl border border-line bg-slate-50/60 px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-[11.5px] font-semibold text-ink">{row.label}</p>
+                <span className={`chip ${row.free ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                  {row.free} free
+                </span>
+              </div>
+              <p className="mt-0.5 text-[10px] text-muted">
+                {row.booked} of {row.total} positions booked
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Placements */}
       <section className="card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold">Placements ({placements.length})</h3>
             <p className="mt-0.5 text-[11px] text-muted">
-              Paused or expired rows stay saved but disappear from the site immediately.
+              Paused or expired rows stay saved but disappear from the site immediately. Self-serve bookings show their
+              advertiser and start date.
             </p>
           </div>
         </div>
@@ -417,8 +508,10 @@ export default async function AdminSponsorsPage({
                   </div>
                   <p className="truncate text-[11px] text-muted">
                     {placementListLabel(placement, catName)} · {slot?.short ?? placement.slot} ·{" "}
-                    {money(placement.amount, currency)}
+                    {money(placement.amount, currency, rate)}
+                    {placement.startsAt ? ` · starts ${placement.startsAt}` : ""}
                     {placement.until ? ` · till ${placement.until}` : " · open-ended"}
+                    {placement.company ? ` · ${placement.company}` : ""}
                     {placement.note ? ` · ${placement.note}` : ""}
                   </p>
                 </div>
@@ -472,6 +565,7 @@ export default async function AdminSponsorsPage({
               categories={categories.map((category) => ({ slug: category.slug, name: category.name }))}
               prices={prices}
               currency={currency}
+              rate={rate}
             />
           </div>
         </section>
@@ -480,8 +574,8 @@ export default async function AdminSponsorsPage({
         <section className="card p-4">
           <h3 className="text-sm font-bold">Slot prices</h3>
           <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-            What each position costs for 30 days. The public form shows this quote before submitting, and the admin
-            quote uses the same numbers.
+            What each position costs for 30 days, saved in rupees. The public site shows the dollar equivalent at{" "}
+            {exchangeRateLabel(rate)}, and the sponsor form quotes the same numbers.
           </p>
           <form action={saveSponsorPricesAction} className="mt-3 space-y-2">
             {SPONSOR_SLOTS.map((slot) => (
@@ -491,7 +585,7 @@ export default async function AdminSponsorsPage({
                   <p className="truncate text-[10px] text-muted">{slot.label}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="text-xs text-muted">{currency === "USD" ? "$" : "₹"}</span>
+                  <span className="text-xs text-muted">₹</span>
                   <input
                     name={`price_${slot.key}`}
                     type="number"
@@ -515,7 +609,7 @@ export default async function AdminSponsorsPage({
                       {category.emoji} {category.name}
                     </span>
                     <span className="flex items-center gap-1">
-                      <span className="text-[10px] text-muted">{currency === "USD" ? "$" : "₹"}</span>
+                      <span className="text-[10px] text-muted">₹</span>
                       <input
                         name={`cat_${category.slug}`}
                         type="number"

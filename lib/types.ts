@@ -143,6 +143,19 @@ export type SponsorPlacement = {
   active: boolean;
   note?: string;
   createdAt: string;
+  /** set when an admin closed the booking; a closed booking never serves again */
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  refundAmount?: number | null;
+  /** first day the card may render (YYYY-MM-DD); null = immediately */
+  startsAt?: string | null;
+  /** number of days booked, used for delivery analytics */
+  days?: number;
+  /** self-serve request that created this booking */
+  requestId?: string;
+  /** advertiser details copied from the request for reports */
+  company?: string;
+  advertiserEmail?: string;
   /** impressions counted from the public list rows */
   views?: number;
   /** outbound clicks counted on the sponsored row */
@@ -173,7 +186,7 @@ export type ChatAd = {
   ctaLabel: string;
   /** where the CTA goes; must be http(s) */
   url: string;
-  /** price per 1000 impressions, in the site currency */
+  /** price per 1000 impressions, saved in rupees */
   cpm: number;
   /** impressions bought; the campaign stops when viewsServed reaches this */
   viewsPurchased: number;
@@ -181,11 +194,23 @@ export type ChatAd = {
   clicks: number;
   /** optional calendar cap alongside the view budget */
   until: string | null;
+  /** first day the campaign may serve (YYYY-MM-DD); null = immediately */
+  startsAt?: string | null;
+  /** rotation share in chat, 1–10; a heavier campaign appears more often */
+  weight?: number;
   active: boolean;
+  /** set when an admin closed the campaign; a closed campaign never serves again */
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  refundAmount?: number | null;
   /** public, unguessable token for the advertiser's performance report */
   reportToken: string;
   createdAt: string;
   createdBy: string;
+  /** self-serve request that created this campaign */
+  requestId?: string;
+  /** advertiser company copied from the request for reports */
+  company?: string;
   /** legacy marker from the removed demo seed; purged on boot */
   demo?: boolean;
 };
@@ -256,6 +281,31 @@ export type SponsorRequest = {
   reviewedAt: string | null;
   reviewedBy: string | null;
   note?: string;
+  /**
+   * Self-serve product. `placement` is a sponsored row inside a list;
+   * `chat` is a community chat card bought by views. Old rows have no kind and
+   * are treated as placements.
+   */
+  kind?: "placement" | "chat";
+  /** unguessable token for the advertiser's own manage / analytics page */
+  manageToken?: string;
+  /** chat creative, set by the advertiser in the self-serve form */
+  headline?: string;
+  body?: string;
+  ctaLabel?: string;
+  url?: string;
+  /** chat campaign: views bought and the server-set CPM in rupees */
+  viewsPurchased?: number;
+  cpm?: number;
+  /** first day the booking should render (YYYY-MM-DD) */
+  startsAt?: string | null;
+  /** list placement length; chat campaigns use `until` as an optional day cap */
+  days?: number;
+  until?: string | null;
+  weight?: number;
+  /** booking rows created from this request */
+  placementId?: string | null;
+  chatAdId?: string | null;
   /** paid online through Razorpay (manual requests stay unpaid until an admin confirms) */
   paymentStatus?: "unpaid" | "paid";
   paymentId?: string;
@@ -264,9 +314,80 @@ export type SponsorRequest = {
 
 /* ------------------------------- payments ------------------------------- */
 
-export type PaymentProvider = "razorpay" | "manual";
+export type PaymentProvider = "razorpay" | "cashfree" | "manual";
 
 export type PaymentStatus = "created" | "paid" | "failed" | "cancelled" | "refunded";
+
+/** Online gateways that can settle a card / UPI / wallet payment. */
+export type OnlineGateway = "razorpay" | "cashfree";
+
+/**
+ * One refund attempt on a payment. A payment carries at most one of these, so a
+ * campaign can never be refunded twice: `processed` closes the record for good
+ * and every later attempt is refused before the gateway is called.
+ */
+export type PaymentRefund = {
+  status: "none" | "pending" | "processed" | "failed";
+  amount: number;
+  currency: "INR" | "USD";
+  /** gateway idempotency key, reused on a retry so the gateway refuses a duplicate */
+  key: string;
+  provider: PaymentProvider;
+  /** gateway refund id once the gateway accepted it */
+  refId?: string | null;
+  reason?: string;
+  requestedBy?: string;
+  at: string;
+  settledAt?: string | null;
+  error?: string | null;
+};
+
+/** Why an admin closed a paid campaign, with the pro-rata refund that followed. */
+export type AdCancellation = {
+  id: string;
+  campaignId: string;
+  campaignKind: "chat" | "placement";
+  requestId?: string | null;
+  paymentId?: string | null;
+  company: string;
+  reasonCode: "policy" | "advertiser" | "technical" | "payment" | "other";
+  reason: string;
+  cancelledBy: string;
+  at: string;
+  /** views delivered for a chat campaign, whole days used for a placement */
+  deliveredUnits: number;
+  totalUnits: number;
+  deliveredValue: number;
+  refundAmount: number;
+  refundStatus: PaymentRefund["status"];
+  refundRefId?: string | null;
+  emailSentAt?: string | null;
+};
+
+/**
+ * Cashfree controls owned by the admin panel. The app id and secret are read on
+ * the server only; the checkout page receives the public mode, never a secret.
+ */
+export type CashfreeSettings = {
+  enabled: boolean;
+  mode: "sandbox" | "production";
+  appId: string;
+  /** server-side only, never rendered back */
+  secretKey: string;
+  /** verifies webhook deliveries; server-side only */
+  webhookSecret: string;
+  upi: boolean;
+  cards: boolean;
+  netbanking: boolean;
+  wallets: boolean;
+  internationalCards: boolean;
+  autoCapture: boolean;
+  orderExpiryMinutes: number;
+  refundMode: "auto" | "approval";
+  absorbFee: boolean;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+};
 
 /**
  * Payment controls owned by the admin panel. Razorpay keys are stored here and
@@ -292,6 +413,8 @@ export type PaymentSettings = {
   manualUpiName: string;
   manualBank: string;
   manualNote: string;
+  /** Cashfree is the second online gateway, configured entirely from the admin panel */
+  cashfree: CashfreeSettings;
   currency: "INR" | "USD";
   lastCheckedAt: string | null;
   lastError: string | null;
@@ -318,6 +441,13 @@ export type Payment = {
   status: PaymentStatus;
   razorpayOrderId: string | null;
   razorpayPaymentId: string | null;
+  /** order id returned by Cashfree for this payment */
+  cashfreeOrderId?: string | null;
+  cashfreePaymentId?: string | null;
+  /** which online gateway this order was finally paid on */
+  gateway?: OnlineGateway | null;
+  /** at most one refund per payment; `processed` is final */
+  refund?: PaymentRefund | null;
   /** set only after the signature was verified server-side */
   verifiedAt: string | null;
   failureReason: string | null;
@@ -895,7 +1025,15 @@ export type EmailMessage = {
   to: string;
   subject: string;
   body: string;
-  kind: "welcome" | "rating-thanks" | "newsletter" | "verify" | "magic-link" | "payment-slip" | "test";
+  kind:
+    | "welcome"
+    | "rating-thanks"
+    | "newsletter"
+    | "verify"
+    | "magic-link"
+    | "payment-slip"
+    | "ad-cancelled"
+    | "test";
   createdAt: string;
   status: "queued" | "sent" | "failed";
   error?: string;
@@ -1272,4 +1410,6 @@ export type DB = {
   payments?: Payment[];
   /** running counter behind the human-readable payment reference */
   paymentSequence?: number;
+  /** every admin cancellation, with the delivered value and the refund that followed */
+  adCancellations?: AdCancellation[];
 };

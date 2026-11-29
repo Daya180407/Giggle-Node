@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { paymentMethodLabel } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
+import { sponsorManagePath } from "@/lib/sponsors";
 import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,8 @@ export default async function PaymentSuccessPage({
   const payment = (db.payments ?? []).find((row) => row.id === id);
   if (!payment) notFound();
   const settings = getSiteSettings(db);
+  const request = (db.sponsorRequests ?? []).find((row) => row.id === payment.sponsorRequestId);
+  const manageHref = request?.manageToken ? sponsorManagePath(request.manageToken) : null;
   const paidAt = payment.paidAt ? new Date(payment.paidAt) : null;
   const slipNote = payment.slipEmailedAt
     ? `A payment slip was emailed to ${payment.customerEmail}.`
@@ -40,7 +43,9 @@ export default async function PaymentSuccessPage({
         <h1 className="display mt-3 text-2xl text-ink">Payment successful</h1>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           {payment.status === "paid"
-            ? "Thank you — your sponsored placement is confirmed."
+            ? payment.method === "manual"
+              ? "Thank you — payment confirmed. An admin approves the booking next."
+              : "Thank you — your sponsored campaign is booked and starts automatically."
             : "This order is still being confirmed by the gateway. Refresh in a moment."}
         </p>
 
@@ -87,6 +92,11 @@ export default async function PaymentSuccessPage({
           <Link href="/sponsor" className="btn btn-ghost text-xs">
             Sponsor page
           </Link>
+          {manageHref ? (
+            <Link href={manageHref} className="btn btn-ghost text-xs">
+              Manage booking &amp; analytics
+            </Link>
+          ) : null}
         </div>
         <p className="mt-3 text-[10.5px] text-muted">
           Need a change? Email{" "}

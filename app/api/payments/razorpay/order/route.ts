@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { inrPerUsd, usdFromInr } from "@/lib/currency";
 import { canRetryPayment, onlinePaymentsEnabled } from "@/lib/payments";
 import { requestCountry } from "@/lib/payment-flow";
 import { createRazorpayOrder } from "@/lib/razorpay";
@@ -40,8 +41,17 @@ export async function POST(request: Request) {
   if (!sponsor) return NextResponse.json({ ok: false, error: "The booking behind this order is gone." }, { status: 409 });
 
   const country = await requestCountry();
+  // Orders are created in INR. A stored USD order (legacy) must send the
+  // converted dollar amount, never the rupee number as dollars.
+  const chargeAmount =
+    payment.currency === "USD"
+      ? usdFromInr(payment.amount, inrPerUsd(settings.appearance))
+      : payment.amount;
+  if (chargeAmount < 1) {
+    return NextResponse.json({ ok: false, error: "This order cannot be paid again." }, { status: 409 });
+  }
   const created = await createRazorpayOrder(settings.payments, {
-    amount: payment.amount,
+    amount: chargeAmount,
     currency: payment.currency,
     receipt: payment.reference,
     notes: { paymentId: payment.id, reference: payment.reference, sponsorRequestId: payment.sponsorRequestId },
@@ -75,6 +85,8 @@ export async function POST(request: Request) {
     if (!row) return;
     row.razorpayOrderId = created.data.id;
     row.currency = created.data.currency === "USD" ? "USD" : created.data.currency === "INR" ? "INR" : row.currency;
+    // The verified webhook compares against dollars for a legacy USD order.
+    if (row.currency === "USD") row.amount = chargeAmount;
     row.status = "created";
     row.failureReason = null;
     row.customerCountry = row.customerCountry || country;

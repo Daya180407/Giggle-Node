@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { logAdminAction } from "@/lib/admin-log";
 import { allApps, APP_ENTRIES, appGroupMeta } from "@/lib/software";
@@ -22,20 +22,49 @@ import {
   UNIVERSAL_ROOM_ID,
   UNIVERSAL_ROOM_SLUG,
 } from "@/lib/community-chat";
-import { CHAT_AD_MAX_VIEWS, CHAT_AD_MIN_VIEWS, chatAdCpm } from "@/lib/ads";
+import { CHAT_AD_MAX_VIEWS, CHAT_AD_MIN_VIEWS, chatAdCpm, chatAdPrice, isChatAdLive } from "@/lib/ads";
 import { getCurrentUser, requestIp } from "@/lib/auth";
 import { CATEGORIES, getCategories, slugifyCategory } from "@/lib/categories";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { parseCsv } from "@/lib/csv";
 import { criteriaOverall, readCriteria } from "@/lib/criteria";
+import { inrPerUsd } from "@/lib/currency";
 import { findBadWord, hashIp, isBlockedIp, normalizeIpList, normalizeWordList } from "@/lib/guard";
 import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 import { pushNotification, queueEmail, renderTemplate } from "@/lib/notify";
 import { normalizeAiLogo } from "@/lib/logo";
-import { completePayment, openPaymentForRequest, requestCountry } from "@/lib/payment-flow";
-import { DEFAULT_PAYMENT_SETTINGS, onlinePaymentsEnabled, razorpayConfigured } from "@/lib/payments";
+import {
+  bookRequestForPayment,
+  completePayment,
+  openPaymentForRequest,
+  requestCountry,
+  sponsorPaymentDescription,
+} from "@/lib/payment-flow";
+import {
+  cashfreeConfigured,
+  DEFAULT_CASHFREE_SETTINGS,
+  DEFAULT_PAYMENT_SETTINGS,
+  onlinePaymentsEnabled,
+  razorpayConfigured,
+} from "@/lib/payments";
+import { checkCashfreeKeys, sendCashfreeTestWebhook } from "@/lib/cashfree";
+import { cancelCampaign, markRefundSettled, releaseOrRetryRefund } from "@/lib/refunds";
 import { checkRazorpayKeys } from "@/lib/razorpay";
-import { money, SPONSOR_SLOTS, SPONSOR_SLOT_KEYS, sponsorPrices, sponsorQuote } from "@/lib/sponsors";
+import {
+  bookingEndDate,
+  firstFreeSlot,
+  isPlacementLive,
+  money,
+  slotConflicts,
+  slotMeta,
+  SPONSOR_SLOTS,
+  SPONSOR_SLOT_KEYS,
+  sponsorEnded,
+  sponsorManagePath,
+  sponsorPrices,
+  sponsorQuote,
+  sponsorToday,
+} from "@/lib/sponsors";
 import { parseGuestVotes, POLL_VOTE_COOKIE, pollIsOpen, serializeGuestVotes } from "@/lib/polls";
 import { PAGE_SLUGS } from "@/lib/pages";
 import { ALL_AREAS, canAccess, isStaffRole, resolveRoles, type AdminArea } from "@/lib/roles";
@@ -65,7 +94,14 @@ import type {
   UserRole,
 } from "@/lib/types";
 
-export type ActionState = { ok: boolean; error?: string; message?: string; payUrl?: string };
+export type ActionState = {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  payUrl?: string;
+  /** private advertiser page where the booking can be changed and analysed */
+  manageUrl?: string;
+};
 
 const MAX_RATINGS_PER_DAY = 20;
 const EDIT_LOCK_MS = 24 * 60 * 60 * 1000;
@@ -1080,6 +1116,20 @@ export async function reportCommunityMessageAction(formData: FormData) {
   redirect(`${back}?reported=1`);
 }
 
+const SPONSOR_MAX_DAYS = 3650;
+
+/** A safe booking start date: today or a future day, never in the past. */
+function sponsorStartDay(raw: unknown): string {
+  const value = String(raw ?? "").trim();
+  const today = sponsorToday();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return today;
+  const at = new Date(`${value}T00:00:00`).getTime();
+  if (!Number.isFinite(at)) return today;
+  if (at < new Date(`${today}T00:00:00`).getTime()) return today;
+  if (at > Date.now() + 366 * 86400000) return today;
+  return value;
+}
+
 function banDaysUntil(days: number): string | null {
   if (!Number.isFinite(days) || days <= 0) return null;
   return new Date(Date.now() + Math.min(3650, Math.round(days)) * 86400000).toISOString().slice(0, 10);
@@ -1293,6 +1343,9 @@ export async function saveChatAdAction(formData: FormData) {
   const viewsPurchased = Math.round(Number(formData.get("viewsPurchased") ?? 0));
   const cpm = Math.round(Number(formData.get("cpm") ?? 0));
   const days = Math.round(Number(formData.get("days") ?? 0));
+  const startsAtRaw = String(formData.get("startsAt") ?? "").trim();
+  const startsAt = /^\d{4}-\d{2}-\d{2}$/.test(startsAtRaw) ? startsAtRaw : null;
+  const weight = Math.min(10, Math.max(1, Math.round(Number(formData.get("weight") ?? 1) || 1)));
 
   if (name.length < 2) redirect("/admin/ads?error=name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/admin/ads?error=email");
@@ -1338,6 +1391,8 @@ export async function saveChatAdAction(formData: FormData) {
       viewsServed: 0,
       clicks: 0,
       until: banDaysUntil(days),
+      startsAt,
+      weight,
       active: true,
       reportToken: uid("adrep"),
       createdAt: new Date().toISOString(),
@@ -1348,7 +1403,7 @@ export async function saveChatAdAction(formData: FormData) {
       admin,
       "chat ad created",
       `${name} · ${ai?.name ?? app?.name ?? targetId}`,
-      `${viewsPurchased.toLocaleString("en-IN")} views at ${money(cpm)} CPM`,
+      `${viewsPurchased.toLocaleString("en-IN")} views at ${money(cpm)} CPM · weight ${weight}${startsAt ? ` · starts ${startsAt}` : ""}`,
     );
   });
 
@@ -1371,6 +1426,36 @@ export async function toggleChatAdAction(formData: FormData) {
       ad.active ? "chat ad resumed" : "chat ad paused",
       ad.name,
       `${ad.viewsServed}/${ad.viewsPurchased} views served`,
+    );
+  });
+  revalidatePath("/admin/ads");
+  revalidatePath("/community");
+  redirect("/admin/ads?saved=campaign");
+}
+
+/** Pause or resume every chat campaign in one click, keeping all counters. */
+export async function toggleAllChatAdsAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const pause = String(formData.get("state") ?? "") === "pause";
+  let changed = 0;
+  mutateDb((db) => {
+    for (const ad of db.chatAds ?? []) {
+      if (pause) {
+        if (!ad.active) continue;
+        ad.active = false;
+        changed += 1;
+        continue;
+      }
+      if (ad.active || ad.viewsServed >= ad.viewsPurchased) continue;
+      ad.active = true;
+      changed += 1;
+    }
+    logAdminAction(
+      db,
+      admin,
+      pause ? "all chat ads paused" : "all chat ads resumed",
+      "Bulk campaign control",
+      `${changed} campaign${changed === 1 ? "" : "s"} changed`,
     );
   });
   revalidatePath("/admin/ads");
@@ -2199,7 +2284,9 @@ export async function addSponsorPlacementAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const slot = String(formData.get("slot") ?? "") as SponsorSlotKey;
   const amount = sponsorAmount(formData);
-  const until = sponsorUntil(formData);
+  const startsAt = sponsorStartDay(formData.get("startsAt"));
+  const days = Math.max(1, Math.min(SPONSOR_MAX_DAYS, Math.round(Number(formData.get("days") ?? 30) || 30)));
+  const until = bookingEndDate(startsAt, days);
   const note = String(formData.get("note") ?? "").trim().slice(0, 200);
   let problem = "";
 
@@ -2237,10 +2324,21 @@ export async function addSponsorPlacementAction(formData: FormData) {
         row.listKey === listKey &&
         row.slot === slot,
     );
+    // The slot is exclusive. Updating the same booking is fine; taking a slot
+    // that another advertiser already paid for is not.
+    if (!existing) {
+      const conflict = slotConflicts(db, target.targetType, listKey, slot, startsAt, days);
+      if (conflict.length) {
+        problem = "slot_booked";
+        return;
+      }
+    }
     if (existing) {
       existing.targetName = target.targetName;
       existing.targetSlug = target.targetSlug;
       existing.amount = amount;
+      existing.startsAt = startsAt;
+      existing.days = days;
       existing.until = until;
       existing.note = note;
       existing.active = true;
@@ -2253,6 +2351,8 @@ export async function addSponsorPlacementAction(formData: FormData) {
         slot,
         amount,
         until,
+        startsAt,
+        days,
         active: true,
         note,
         views: 0,
@@ -2385,49 +2485,109 @@ export async function renewSponsorPlacementAction(formData: FormData) {
   redirect("/admin/sponsors?saved=placement");
 }
 
-/** Public advertiser request from /sponsor. The price is always read server-side. */
+/**
+ * Public self-serve booking from /sponsor. The advertiser sets the product, the
+ * listing, the position, the creative and the dates; this action only validates
+ * them, re-quotes the price from the admin-set rates and opens the payment.
+ * Online money books itself; a manual transfer waits for admin approval.
+ */
 export async function submitSponsorRequestAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const kind: "placement" | "chat" = String(formData.get("kind") ?? "placement") === "chat" ? "chat" : "placement";
   const company = String(formData.get("company") ?? "").trim().slice(0, 90);
   const contactName = String(formData.get("contactName") ?? "").trim().slice(0, 80);
   const email = String(formData.get("email") ?? "").trim().slice(0, 160);
   const website = normalizeUrl(String(formData.get("website") ?? ""));
   const message = String(formData.get("message") ?? "").trim().slice(0, 1200);
-  const slot = String(formData.get("slot") ?? "") as SponsorSlotKey;
+  const startsAt = sponsorStartDay(formData.get("startsAt"));
+  const headline = String(formData.get("headline") ?? "").trim().slice(0, 80);
+  const body = String(formData.get("body") ?? "").trim().slice(0, 160);
+  const ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
+  const rawUrl = String(formData.get("url") ?? "").trim();
+  const viewsPurchased = Math.round(Number(formData.get("viewsPurchased") ?? 0));
+  const requestedDays = Math.round(Number(formData.get("days") ?? 0));
 
   if (company.length < 2) return { ok: false, error: "Please enter your company or product name." };
   if (contactName.length < 2) return { ok: false, error: "Please enter a contact name." };
   if (!isEmail(email)) return { ok: false, error: "Please enter a valid email address." };
-  if (!SPONSOR_SLOT_KEY_SET.has(slot)) return { ok: false, error: "Please choose where you want to appear." };
-  if (message.length < 15) return { ok: false, error: "Please tell us a little about the listing (at least 15 characters)." };
+  if (kind === "chat") {
+    if (headline.length < 4) return { ok: false, error: "Write a chat headline of at least 4 characters." };
+    if (body.length < 4) return { ok: false, error: "Write a one-line description of at least 4 characters." };
+    if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+      return { ok: false, error: "The destination URL must start with http:// or https://." };
+    }
+  } else if (message.length < 15) {
+    return { ok: false, error: "Please tell us a little about the campaign (at least 15 characters)." };
+  }
 
-  // Another instance may have just saved a price or a request; read the latest document.
+  // Another instance may have just saved a price or a booking; read the latest document.
   const db = await refreshDb(2000);
   const target = sponsoredTarget(db, String(formData.get("target") ?? ""));
   if (!target) return { ok: false, error: "Please choose the AI, app or software you want to promote." };
-  const listKey = sponsoredListKey(db, target.targetType, String(formData.get("listKey") ?? ""));
-  if (!listKey) return { ok: false, error: "Please choose where the sponsored row should appear." };
-  if (invalidSponsorSlot(target.targetType, listKey, slot)) {
-    return { ok: false, error: "That position does not belong to this list. Pick the trending card for trending, or a list position elsewhere." };
-  }
-  if (target.targetType === "ai" && listKey !== "all" && listKey !== "trending") {
-    const ai = db.ai.find((row) => row.id === target.targetId);
-    if (ai && ai.category !== listKey) {
+
+  let listKey = "chat";
+  let slot: SponsorSlotKey = "list5";
+  let days = 30;
+  let price = 0;
+  let cpm = 0;
+  let until: string | null = null;
+
+  if (kind === "placement") {
+    const rawSlot = String(formData.get("slot") ?? "") as SponsorSlotKey;
+    if (!SPONSOR_SLOT_KEY_SET.has(rawSlot)) return { ok: false, error: "Please choose where you want to appear." };
+    slot = rawSlot;
+    listKey = sponsoredListKey(db, target.targetType, String(formData.get("listKey") ?? ""));
+    if (!listKey) return { ok: false, error: "Please choose where the sponsored row should appear." };
+    if (invalidSponsorSlot(target.targetType, listKey, slot)) {
+      return { ok: false, error: "That position does not belong to this list. Pick the trending card for trending, or a list position elsewhere." };
+    }
+    if (target.targetType === "ai" && listKey !== "all" && listKey !== "trending") {
+      const ai = db.ai.find((row) => row.id === target.targetId);
+      if (ai && ai.category !== listKey) {
+        return {
+          ok: false,
+          error: "That tool is not in this category's ranking. Choose its own category or the all-AI leaderboard.",
+        };
+      }
+    }
+    // A position belongs to one advertiser at a time. Never sell a booked slot twice.
+    const conflict = slotConflicts(db, target.targetType, listKey, slot, startsAt, days);
+    if (conflict.length) {
+      const busyUntil = conflict.map((row) => row.until).filter((value): value is string => Boolean(value)).sort().pop();
+      const free = firstFreeSlot(db, target.targetType, listKey, startsAt, days, slot);
       return {
         ok: false,
-        error: "That tool is not in this category's ranking. Choose its own category or the all-AI leaderboard.",
+        error: `That position is already booked${busyUntil ? ` until ${busyUntil}` : ""}. ${
+          free ? `The next free position in this list is ${slotMeta(free)?.short ?? free}.` : "Try another list."
+        }`,
       };
     }
+    price = sponsorQuote(db, slot, listKey);
+    until = bookingEndDate(startsAt, days);
+  } else {
+    if (!Number.isFinite(viewsPurchased) || viewsPurchased < CHAT_AD_MIN_VIEWS || viewsPurchased > CHAT_AD_MAX_VIEWS) {
+      return { ok: false, error: `Views bought must be between ${CHAT_AD_MIN_VIEWS} and ${CHAT_AD_MAX_VIEWS.toLocaleString("en-IN")}.` };
+    }
+    cpm = chatAdCpm(db);
+    if (cpm <= 0) return { ok: false, error: "Chat campaign pricing is not set yet. Please contact us." };
+    days = requestedDays > 0 ? Math.min(SPONSOR_MAX_DAYS, requestedDays) : 0;
+    until = days > 0 ? bookingEndDate(startsAt, days) : null;
+    price = chatAdPrice(cpm, viewsPurchased);
   }
 
-  // Top-3 podium quotes the price of that category when the admin set one.
-  const price = sponsorQuote(db, slot, listKey);
-  const online = onlinePaymentsEnabled(getSiteSettings(db).payments);
-  const duplicate = (db.sponsorRequests ?? []).find(
+  if (price <= 0) return { ok: false, error: "That booking has no payable price yet. Please contact us." };
+
+  const quoteSettings = getSiteSettings(db);
+  const quoteRate = inrPerUsd(quoteSettings.appearance);
+  const quoteCurrency = quoteSettings.appearance.currency;
+  const online = onlinePaymentsEnabled(quoteSettings.payments);
+  const existingRows = db.sponsorRequests ?? [];
+  const duplicate = existingRows.find(
     (row) =>
       row.status === "pending" &&
       row.email.toLowerCase() === email.toLowerCase() &&
       row.targetId === target.targetId &&
-      row.slot === slot,
+      (row.kind ?? "placement") === kind &&
+      (kind === "chat" ? (row.viewsPurchased ?? 0) === viewsPurchased : row.slot === slot && row.listKey === listKey),
   );
   if (duplicate) {
     const openPayment = (db.payments ?? []).find(
@@ -2435,13 +2595,15 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
     );
     return {
       ok: true,
-      message: "We already have this request. Our team will contact you with the payment details.",
+      message: "This booking is already saved. Use the links below to pay or to change the selection.",
       payUrl: openPayment ? `/checkout/${openPayment.id}` : undefined,
+      manageUrl: duplicate.manageToken ? sponsorManagePath(duplicate.manageToken) : undefined,
     };
   }
 
   const country = await requestCountry();
   const paymentId = uid("pay");
+  const manageToken = uid("sprmg");
   let createdPaymentId: string | null = null;
 
   mutateDb((draft) => {
@@ -2462,36 +2624,210 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       reviewedAt: null,
       reviewedBy: null,
       paymentStatus: "unpaid" as const,
+      kind,
+      manageToken,
+      startsAt,
+      days,
+      until,
+      ...(kind === "chat"
+        ? { headline, body, ctaLabel, url: rawUrl, viewsPurchased, cpm, weight: 1 }
+        : {}),
     };
     draft.sponsorRequests.unshift(request);
-    // Every request gets a payable order, so the advertiser always has a checkout
+    // Every booking gets a payable order, so the advertiser always has a checkout
     // page with its reference — Razorpay when the admin enabled it, manual details
-    // otherwise. The admin can mark a manual order paid from the ledger.
+    // otherwise. A manual order waits for the admin approval after the transfer.
     const payment = openPaymentForRequest(draft, request, {
       id: paymentId,
       site: getSiteSettings(draft).siteName,
       country,
-      provider: online ? "razorpay" : "manual",
+      // Manual transfers are no longer offered; a booking always targets an online gateway.
+      provider: online ? "razorpay" : "cashfree",
     });
     createdPaymentId = payment?.id ?? null;
     pushNotification(draft, {
-      title: `Sponsorship request: ${company}`,
-      body: `${contactName} wants ${target.targetName} at ${slot} — quoted ${money(price, getSiteSettings(draft).appearance.currency)}.`,
-      href: "/admin/sponsors",
+      title: `New self-serve booking: ${company}`,
+      body:
+        kind === "chat"
+          ? `${contactName} booked ${viewsPurchased.toLocaleString("en-IN")} chat views for ${target.targetName} — ${money(price, quoteCurrency, quoteRate)}.`
+          : `${contactName} booked ${target.targetName} at ${slotMeta(slot)?.short ?? slot} — ${money(price, quoteCurrency, quoteRate)}.`,
+      href: online ? "/admin/payments" : "/admin/sponsors",
       kind: "system",
       audience: "staff",
     });
   });
-  // The checkout link is opened immediately, so the order must be durable first.
+  // The checkout and manage links are opened immediately, so the order must be durable first.
   await flushPendingWrites();
   revalidatePath("/admin/sponsors");
+  revalidatePath("/admin/payments");
+  revalidatePath("/admin/ads");
+  const quoted = money(price, quoteCurrency, quoteRate);
   return {
     ok: true,
     message: online
-      ? `Request saved. Quoted price: ${money(price, getSiteSettings(db).appearance.currency)} for 30 days. Pay online to book the placement — a payment slip is emailed to you.`
-      : `Request saved. Quoted price: ${money(price, getSiteSettings(db).appearance.currency)} for 30 days. Open the checkout page for the UPI/bank details and your reference — nothing is charged automatically.`,
+      ? `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Pay online and it goes live automatically the moment Razorpay confirms the payment — no admin step. Razorpay charges in rupees; your card issuer converts at its live rate.`
+      : `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Open the checkout page to pay with UPI, a card or a wallet. The booking goes live as soon as the gateway confirms the payment.`,
     payUrl: createdPaymentId ? `/checkout/${createdPaymentId}` : undefined,
+    manageUrl: sponsorManagePath(manageToken),
   };
+}
+
+/**
+ * The advertiser's own edit, reached through the private manage token. Used to
+ * correct a wrong tool, list or position before the booking starts, and to edit
+ * the chat creative. The price is re-quoted server-side; an unpaid order is
+ * updated, a paid booking keeps its amount and is only re-scheduled.
+ */
+export async function updateSponsorBookingAction(formData: FormData): Promise<void> {
+  const token = String(formData.get("token") ?? "").trim();
+  const back = sponsorManagePath(token);
+  await refreshDb(0);
+  const current = (readDb().sponsorRequests ?? []).find((row) => row.manageToken === token);
+  if (!current) redirect("/sponsor?error=manage");
+  const request = current!;
+  const db = readDb();
+  const kind = request.kind === "chat" ? "chat" : "placement";
+  const placement = request.placementId
+    ? (db.sponsorPlacements ?? []).find((row) => row.id === request.placementId)
+    : undefined;
+  const chatAd = request.chatAdId ? (db.chatAds ?? []).find((row) => row.id === request.chatAdId) : undefined;
+  if (request.status === "rejected") redirect(`${back}?error=rejected`);
+  // A running campaign can still be corrected (wrong tool, position or creative);
+  // only a finished / expired one is closed. The price is frozen once paid.
+  if ((chatAd && chatAd.viewsServed >= chatAd.viewsPurchased) || (placement && sponsorEnded(placement.until))) {
+    redirect(`${back}?error=live`);
+  }
+
+  const target = sponsoredTarget(db, String(formData.get("target") ?? ""));
+  if (!target) redirect(`${back}?error=target`);
+  const startsAt = sponsorStartDay(formData.get("startsAt"));
+  const paid = request.paymentStatus === "paid";
+  let price = request.price;
+  let listKey = request.listKey;
+  let slot = request.slot;
+  let days = Math.max(1, Math.round(request.days ?? 30));
+  let until = request.until ?? null;
+  let viewsPurchased = Math.max(CHAT_AD_MIN_VIEWS, Math.round(request.viewsPurchased ?? 0));
+  const cpm = Math.max(0, Math.round(request.cpm ?? chatAdCpm(db)));
+  let headline = request.headline ?? "";
+  let body = request.body ?? "";
+  let ctaLabel = request.ctaLabel ?? "Learn more";
+  let url = request.url ?? "";
+
+  if (kind === "placement") {
+    const rawSlot = String(formData.get("slot") ?? "") as SponsorSlotKey;
+    if (!SPONSOR_SLOT_KEY_SET.has(rawSlot)) redirect(`${back}?error=slot`);
+    slot = rawSlot;
+    listKey = sponsoredListKey(db, target!.targetType, String(formData.get("listKey") ?? ""));
+    if (!listKey) redirect(`${back}?error=list`);
+    if (invalidSponsorSlot(target!.targetType, listKey, slot)) redirect(`${back}?error=slot`);
+    if (target!.targetType === "ai" && listKey !== "all" && listKey !== "trending") {
+      const ai = db.ai.find((row) => row.id === target!.targetId);
+      if (ai && ai.category !== listKey) redirect(`${back}?error=category`);
+    }
+    const conflict = slotConflicts(
+      db,
+      target!.targetType,
+      listKey,
+      slot,
+      startsAt,
+      days,
+      placement?.id ?? null,
+    );
+    if (conflict.length) redirect(`${back}?error=slot`);
+    if (!paid) price = sponsorQuote(db, slot, listKey);
+    until = bookingEndDate(startsAt, days);
+  } else {
+    headline = String(formData.get("headline") ?? "").trim().slice(0, 80);
+    body = String(formData.get("body") ?? "").trim().slice(0, 160);
+    ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
+    url = String(formData.get("url") ?? "").trim();
+    if (headline.length < 4 || body.length < 4) redirect(`${back}?error=creative`);
+    if (url && !/^https?:\/\//i.test(url)) redirect(`${back}?error=url`);
+    if (!paid) {
+      const nextViews = Math.round(Number(formData.get("viewsPurchased") ?? viewsPurchased));
+      if (!Number.isFinite(nextViews) || nextViews < CHAT_AD_MIN_VIEWS || nextViews > CHAT_AD_MAX_VIEWS) {
+        redirect(`${back}?error=views`);
+      }
+      viewsPurchased = nextViews;
+      price = chatAdPrice(cpm, viewsPurchased);
+    }
+    const requestedDays = Math.round(Number(formData.get("days") ?? 0));
+    days = requestedDays > 0 ? Math.min(SPONSOR_MAX_DAYS, requestedDays) : 0;
+    until = days > 0 ? bookingEndDate(startsAt, days) : null;
+  }
+
+  mutateDb((draft) => {
+    const row = (draft.sponsorRequests ?? []).find((item) => item.manageToken === token);
+    if (!row) return;
+    Object.assign(row, {
+      ...target,
+      listKey,
+      slot,
+      price,
+      startsAt,
+      days,
+      until,
+      headline,
+      body,
+      ctaLabel,
+      url,
+      viewsPurchased,
+      cpm,
+      note: `${row.note ? `${row.note} · ` : ""}Advertiser edited ${new Date().toISOString().slice(0, 10)}`,
+    });
+    if (!paid) {
+      const openPayment = (draft.payments ?? []).find(
+        (payment) => payment.sponsorRequestId === row.id && payment.status !== "paid",
+      );
+      if (openPayment) {
+        openPayment.amount = price;
+        openPayment.description = sponsorPaymentDescription(draft, row);
+        openPayment.updatedAt = new Date().toISOString();
+      }
+    }
+    const booked = (draft.sponsorPlacements ?? []).find((item) => item.id === row.placementId);
+    if (booked) {
+      Object.assign(booked, {
+        ...target,
+        listKey,
+        slot,
+        startsAt,
+        days,
+        until,
+        active: true,
+      });
+      if (!paid) booked.amount = price;
+    }
+    const campaign = (draft.chatAds ?? []).find((item) => item.id === row.chatAdId);
+    if (campaign) {
+      Object.assign(campaign, {
+        ...target,
+        headline: headline || campaign.headline,
+        body: body || campaign.body,
+        ctaLabel: ctaLabel || campaign.ctaLabel,
+        url: url || campaign.url,
+        startsAt,
+        until,
+        viewsPurchased,
+        cpm,
+        active: true,
+      });
+    }
+    pushNotification(draft, {
+      title: `Booking changed: ${row.company}`,
+      body: `${row.targetName} · ${kind === "chat" ? "chat campaign" : `${slotMeta(slot)?.short ?? slot} in ${listKey}`}${paid ? " · paid, amount unchanged" : " · quote updated"}.`,
+      href: kind === "chat" ? "/admin/ads" : "/admin/sponsors",
+      kind: "system",
+      audience: "staff",
+    });
+  });
+  await flushPendingWrites();
+  revalidatePath(back);
+  revalidatePath("/admin/sponsors");
+  revalidatePath("/admin/ads");
+  revalidatePath("/");
+  redirect(`${back}?saved=1`);
 }
 
 /* --------------------------- payment controls --------------------------- */
@@ -2513,10 +2849,31 @@ export async function savePaymentSettingsAction(formData: FormData) {
   const razorpayEnabled = formData.get("razorpayEnabled") === "on";
   if (razorpayEnabled && (!keyId || !keySecret)) redirect("/admin/payments?error=keys");
 
-  const manualEnabled = formData.get("manualEnabled") === "on";
-  if (!razorpayEnabled && !manualEnabled) redirect("/admin/payments?error=methods");
+  // Cashfree: every credential and switch is edited on the same screen.
+  const cashfreeAppId = String(formData.get("cashfreeAppId") ?? "").trim().slice(0, 120);
+  const cashfreeSecretInput = String(formData.get("cashfreeSecretKey") ?? "").trim().slice(0, 200);
+  const cashfreeWebhookInput = String(formData.get("cashfreeWebhookSecret") ?? "").trim().slice(0, 200);
+  const cashfreeSecretKey =
+    formData.get("clearCashfreeSecret") === "on" ? "" : cashfreeSecretInput || current.cashfree.secretKey;
+  const cashfreeWebhookSecret =
+    formData.get("clearCashfreeWebhook") === "on" ? "" : cashfreeWebhookInput || current.cashfree.webhookSecret;
+  const cashfreeOn = formData.get("cashfreeEnabled") === "on";
+  if (cashfreeOn && (!cashfreeAppId || !cashfreeSecretKey)) redirect("/admin/payments?error=cashfreeid");
 
-  const currency: "INR" | "USD" = String(formData.get("currency") ?? "INR") === "USD" ? "USD" : "INR";
+  // Manual transfers are no longer offered to advertisers, so a save must leave
+  // at least one online gateway switched on.
+  const manualEnabled = false;
+  if (!razorpayEnabled && !cashfreeOn) redirect("/admin/payments?error=methods");
+
+  // Razorpay collects in rupees and converts for the buyer's card at its live
+  // rate, so the ledger stays in INR even though the site prices in dollars.
+  const currency: "INR" = "INR";
+  const cashfreeMode = formData.get("cashfreeMode") === "production" ? "production" : "sandbox";
+  const refundMode = formData.get("cashfreeRefundMode") === "auto" ? "auto" : "approval";
+  const orderExpiryMinutes = Math.min(
+    1440,
+    Math.max(5, Math.round(Number(formData.get("cashfreeOrderExpiry") ?? 45) || 45)),
+  );
 
   mutateDb((db) => {
     const settings = getSiteSettings(db);
@@ -2526,16 +2883,32 @@ export async function savePaymentSettingsAction(formData: FormData) {
         ...DEFAULT_PAYMENT_SETTINGS,
         ...settings.payments,
         razorpayEnabled,
+        // Older manual orders stay readable; the flow itself is closed.
         manualEnabled,
         razorpayKeyId: keyId,
         razorpayKeySecret: keySecret,
         razorpayWebhookSecret: webhookSecret,
         upiIndiaOnly: formData.get("upiIndiaOnly") === "on",
         autoBookPaid: formData.get("autoBookPaid") === "on",
-        manualUpiId: String(formData.get("manualUpiId") ?? "").trim().slice(0, 120),
-        manualUpiName: String(formData.get("manualUpiName") ?? "").trim().slice(0, 120),
-        manualBank: String(formData.get("manualBank") ?? "").trim().slice(0, 500),
-        manualNote: String(formData.get("manualNote") ?? "").trim().slice(0, 400),
+        cashfree: {
+          ...DEFAULT_CASHFREE_SETTINGS,
+          ...settings.payments.cashfree,
+          enabled: cashfreeOn,
+          mode: cashfreeMode,
+          appId: cashfreeAppId,
+          secretKey: cashfreeSecretKey,
+          webhookSecret: cashfreeWebhookSecret,
+          upi: formData.get("cashfreeUpi") === "on",
+          cards: formData.get("cashfreeCards") === "on",
+          netbanking: formData.get("cashfreeNetbanking") === "on",
+          wallets: formData.get("cashfreeWallets") === "on",
+          internationalCards: formData.get("cashfreeInternational") === "on",
+          autoCapture: formData.get("cashfreeAutoCapture") === "on",
+          absorbFee: formData.get("cashfreeAbsorbFee") === "on",
+          orderExpiryMinutes,
+          refundMode,
+          lastError: null,
+        },
         currency,
         lastError: null,
       },
@@ -2547,7 +2920,10 @@ export async function savePaymentSettingsAction(formData: FormData) {
       admin,
       "updated",
       "Payments & checkout",
-      `Razorpay ${razorpayEnabled ? "on" : "off"}${razorpayEnabled ? ` (${keyId.startsWith("rzp_live") ? "live" : "test"} key)` : ""} · manual ${manualEnabled ? "on" : "off"} · UPI ${formData.get("upiIndiaOnly") === "on" ? "India only" : "all countries"} · auto-book ${formData.get("autoBookPaid") === "on" ? "on" : "off"}`,
+      `Razorpay ${razorpayEnabled ? "on" : "off"}${razorpayEnabled ? ` (${keyId.startsWith("rzp_live") ? "live" : "test"} key)` : ""} · Cashfree ${cashfreeOn ? `on (${cashfreeMode})` : "off"} · refunds ${refundMode} · UPI ${formData.get("upiIndiaOnly") === "on" ? "India only" : "all countries"} · auto-book ${formData.get("autoBookPaid") === "on" ? "on" : "off"}`.slice(
+        0,
+        240,
+      ),
     );
   });
   revalidatePath("/admin/payments");
@@ -2586,6 +2962,127 @@ export async function testRazorpayKeysAction() {
   redirect(result.ok ? "/admin/payments?saved=test" : "/admin/payments?error=test");
 }
 
+/** Admin panel: verify the saved Cashfree credentials without taking a payment. */
+export async function testCashfreeKeysAction() {
+  const admin = await assertAdmin("payments");
+  const settings = getSiteSettings(readDb()).payments.cashfree;
+  const result = cashfreeConfigured(settings)
+    ? await checkCashfreeKeys(settings)
+    : { ok: false as const, error: "Save the Cashfree app id and secret key first." };
+  mutateDb((db) => {
+    const current = getSiteSettings(db);
+    db.settings = {
+      ...current,
+      payments: {
+        ...current.payments,
+        cashfree: {
+          ...current.payments.cashfree,
+          lastCheckedAt: new Date().toISOString(),
+          lastError: result.ok ? null : (result.error ?? "Connection test failed").slice(0, 240),
+        },
+      },
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      result.ok ? "cashfree keys verified" : "cashfree key check failed",
+      "Cashfree",
+      result.ok ? "Cashfree accepted the saved credentials" : (result.error ?? "Unknown error").slice(0, 200),
+    );
+  });
+  revalidatePath("/admin/payments");
+  redirect(result.ok ? "/admin/payments?saved=cashfreetest" : "/admin/payments?error=cashfreetest");
+}
+
+/**
+ * Admin panel: post a signed, harmless event to our own webhook so the admin can
+ * prove the endpoint and the stored secret agree. The webhook ignores it.
+ */
+export async function testCashfreeWebhookAction() {
+  const admin = await assertAdmin("payments");
+  const settings = getSiteSettings(readDb()).payments.cashfree;
+  const headerList = await headers();
+  const proto = headerList.get("x-forwarded-proto") ?? "https";
+  const host = headerList.get("host") ?? "";
+  const result = await sendCashfreeTestWebhook(settings, host ? `${proto}://${host}` : "");
+  mutateDb((db) => {
+    const current = getSiteSettings(db);
+    db.settings = {
+      ...current,
+      payments: {
+        ...current.payments,
+        cashfree: {
+          ...current.payments.cashfree,
+          lastError: result.ok ? null : (result.error ?? "Test webhook failed").slice(0, 240),
+        },
+      },
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      result.ok ? "cashfree test webhook accepted" : "cashfree test webhook failed",
+      "Cashfree",
+      (result.ok ? "Signed test event accepted" : (result.error ?? "Unknown error")).slice(0, 200),
+    );
+  });
+  revalidatePath("/admin/payments");
+  redirect(result.ok ? "/admin/payments?saved=cashfreehook" : "/admin/payments?error=cashfreehook");
+}
+
+/**
+ * Admin panel: close a paid campaign and record its pro-rata refund. The reason is
+ * mandatory, the amount is computed from what was actually delivered, and the
+ * payment can only ever carry one refund.
+ */
+export async function cancelPaidCampaignAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const kind = String(formData.get("kind") ?? "chat") === "placement" ? "placement" : "chat";
+  const id = String(formData.get("id") ?? "");
+  const codes = ["policy", "advertiser", "technical", "payment", "other"] as const;
+  const reasonCode = codes.find((code) => code === String(formData.get("reasonCode"))) ?? "other";
+  const reason = String(formData.get("reason") ?? "").trim();
+  const back = String(formData.get("back") ?? "/admin/ads");
+  // The order may have been created by another instance.
+  await refreshDb(0);
+  const result = await cancelCampaign({ kind, campaignId: id, reasonCode, reason, admin });
+  revalidatePath("/admin/ads");
+  revalidatePath("/admin/sponsors");
+  revalidatePath("/admin/payments");
+  revalidatePath("/");
+  if (!result.ok) {
+    redirect(`${back}?error=cancel&why=${encodeURIComponent((result.error ?? "cancel").slice(0, 180))}`);
+  }
+  redirect(`${back}?saved=cancelled`);
+}
+
+/** Release a queued refund, or retry a failed one, with the same gateway key. */
+export async function releaseRefundAction(formData: FormData) {
+  const admin = await assertAdmin("payments");
+  const id = String(formData.get("id") ?? "");
+  const mode = formData.get("mode") === "retry" ? "retry" : "release";
+  await refreshDb(0);
+  const result = await releaseOrRetryRefund(id, admin, mode);
+  revalidatePath("/admin/payments");
+  revalidatePath("/admin/ads");
+  if (!result.ok) redirect(`/admin/payments?error=refundmode`);
+  redirect("/admin/payments?saved=refund");
+}
+
+/** Mark a refund settled by bank transfer when the order had no online reference. */
+export async function markRefundSettledAction(formData: FormData) {
+  const admin = await assertAdmin("payments");
+  const id = String(formData.get("id") ?? "");
+  await refreshDb(0);
+  const result = await markRefundSettled(id, admin);
+  revalidatePath("/admin/payments");
+  if (!result.ok) redirect("/admin/payments?error=refunded");
+  redirect("/admin/payments?saved=refund");
+}
+
 /** Admin panel: a manual transfer/bank payment arrived — mark the order paid. */
 export async function markPaymentPaidAction(formData: FormData) {
   const admin = await assertAdmin("payments");
@@ -2614,6 +3111,15 @@ export async function reviewSponsorRequestAction(formData: FormData) {
   if (decision !== "approve" && decision !== "reject") redirect("/admin/sponsors");
   const note = String(formData.get("note") ?? "").trim().slice(0, 240);
 
+  // A manual transfer must be confirmed in the payment ledger before the booking
+  // can be approved. Online payments have already been verified by Razorpay.
+  await refreshDb(0);
+  const current = (readDb().sponsorRequests ?? []).find((row) => row.id === id);
+  if (!current || current.status !== "pending") redirect("/admin/sponsors?saved=request");
+  if (decision === "approve" && current!.paymentStatus !== "paid") {
+    redirect("/admin/sponsors?error=unpaid");
+  }
+
   mutateDb((db) => {
     const request = (db.sponsorRequests ?? []).find((row) => row.id === id);
     if (!request || request.status !== "pending") return;
@@ -2623,40 +3129,22 @@ export async function reviewSponsorRequestAction(formData: FormData) {
     request.note = note;
 
     if (decision === "approve") {
-      if (!Array.isArray(db.sponsorPlacements)) db.sponsorPlacements = [];
-      const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-      // An online-paid booking is created the moment Razorpay confirms the money;
-      // approving the request then refreshes that row instead of adding a second one.
-      const booked = db.sponsorPlacements.find(
-        (row) =>
-          row.targetType === request.targetType &&
-          row.targetId === request.targetId &&
-          row.listKey === request.listKey &&
-          row.slot === request.slot,
+      const paid = (db.payments ?? []).find(
+        (payment) => payment.sponsorRequestId === request.id && payment.status === "paid",
       );
-      if (booked) {
-        booked.active = true;
-        booked.until = until;
-        booked.amount = request.price;
-        booked.note = `Approved request · ${request.company}${request.paymentStatus === "paid" ? " · paid online" : ""}`;
-      } else {
-        db.sponsorPlacements.unshift({
-          id: uid("sp"),
-          targetType: request.targetType,
-          targetId: request.targetId,
-          targetName: request.targetName,
-          targetSlug: request.targetSlug,
-          listKey: request.listKey,
-          slot: request.slot,
+      const booking = bookRequestForPayment(
+        db,
+        request,
+        paid ?? {
+          id: `admin_${request.id}`,
+          reference: "ADMIN",
           amount: request.price,
-          until,
-          active: true,
-          note: `Approved request · ${request.company}`,
-          views: 0,
-          clicks: 0,
-          reportToken: uid("sprpt"),
-          createdAt: new Date().toISOString(),
-        });
+          currency: "INR",
+        },
+        `Approved by ${admin.name}${request.paymentStatus === "paid" ? " · payment confirmed" : ""}${note ? ` · ${note}` : ""}`,
+      );
+      if (booking.movedFrom && !request.note?.includes(`Moved from ${booking.movedFrom}`)) {
+        request.note = `${request.note ? `${request.note} · ` : ""}Slot was booked, moved from ${booking.movedFrom}`;
       }
     }
     logAdminAction(
@@ -2664,10 +3152,11 @@ export async function reviewSponsorRequestAction(formData: FormData) {
       admin,
       decision === "approve" ? "sponsorship approved" : "sponsorship rejected",
       `${request.company} · ${request.targetName}`,
-      `${request.slot} · ${money(request.price)}${note ? ` · ${note}` : ""}`,
+      `${request.kind === "chat" ? `${request.viewsPurchased ?? 0} chat views` : request.slot} · ${money(request.price)}${note ? ` · ${note}` : ""}`,
     );
   });
   revalidatePath("/admin/sponsors");
+  revalidatePath("/admin/ads");
   revalidatePath("/");
   redirect("/admin/sponsors?saved=request");
 }
@@ -3887,6 +4376,8 @@ export async function saveAppearanceAction(formData: FormData) {
     : "indigo";
   const logoImage = String(formData.get("logoImage") ?? "").trim();
   const festiveLogo = String(formData.get("festiveLogo") ?? "").trim();
+  const rateInput = Number(formData.get("usdRate"));
+  const usdRate = Number.isFinite(rateInput) && rateInput >= 1 && rateInput <= 1000 ? Math.round(rateInput * 100) / 100 : null;
   const validUrl = (value: string) =>
     !value || value.startsWith("/") || value.startsWith("data:image/") || /^https:\/\//.test(value);
   if (!validUrl(logoImage) || !validUrl(festiveLogo)) redirect("/admin/appearance?error=logo");
@@ -3903,11 +4394,18 @@ export async function saveAppearanceAction(formData: FormData) {
         logoImage: logoImage.slice(0, 900000),
         festiveLogo: festiveLogo.slice(0, 900000),
         festiveLogoUntil: String(formData.get("festiveLogoUntil") ?? "").trim() || null,
+        usdRate: usdRate ?? settings.appearance.usdRate,
       },
       updatedAt: new Date().toISOString(),
       updatedBy: admin.name,
     };
-    logAdminAction(db, admin, "updated", "Appearance", `${currency} · ${theme} theme · ${accent} accent${logoImage ? " · custom logo" : ""}`);
+    logAdminAction(
+      db,
+      admin,
+      "updated",
+      "Appearance",
+      `${currency} · ${theme} theme · ${accent} accent · ₹${usdRate ?? settings.appearance.usdRate}/$1${logoImage ? " · custom logo" : ""}`,
+    );
   });
   revalidatePath("/");
   redirect("/admin/appearance?saved=1");
@@ -4813,15 +5311,16 @@ export async function saveDefaultCommunityRoomAction(formData: FormData) {
   const hidden = formData.get("hidden") === "on";
 
   mutateDb((db) => {
+    const isUniversal = aiId === UNIVERSAL_AI_ID;
     const ai = db.ai.find((row) => row.id === aiId);
-    if (!ai) return;
+    if (!ai && !isUniversal) return;
     if (!db.communityDefaultRooms) db.communityDefaultRooms = {};
     db.communityDefaultRooms[aiId] = { title, description, hidden };
     logAdminAction(
       db,
       admin,
       "updated default room",
-      `${ai.name} community`,
+      isUniversal ? "Everyone community" : `${ai!.name} community`,
       `${hidden ? "hidden" : "live"}${title ? ` · ${title}` : ""}`,
     );
   });
@@ -4835,18 +5334,56 @@ export async function clearCommunityRoomMessagesAction(formData: FormData) {
   const admin = await assertAdmin("catalogue");
   const aiId = String(formData.get("aiId") ?? "");
   mutateDb((db) => {
+    const isUniversal = aiId === UNIVERSAL_AI_ID;
     const ai = db.ai.find((row) => row.id === aiId);
-    if (!ai) return;
+    if (!ai && !isUniversal) return;
     const before = (db.communityMessages ?? []).length;
-    db.communityMessages = (db.communityMessages ?? []).filter(
-      (message) => !(message.aiId === aiId && (message.roomId ?? null) === null),
-    );
+    db.communityMessages = (db.communityMessages ?? []).filter((message) => {
+      if (isUniversal) return !(message.aiId === UNIVERSAL_AI_ID && message.roomId === UNIVERSAL_ROOM_ID);
+      return !(message.aiId === aiId && (message.roomId ?? null) === null);
+    });
     const removed = before - (db.communityMessages ?? []).length;
-    logAdminAction(db, admin, "cleared room", `${ai.name} community`, `${removed} messages removed`);
+    logAdminAction(
+      db,
+      admin,
+      "cleared room",
+      isUniversal ? "Everyone community" : `${ai!.name} community`,
+      `${removed} messages removed`,
+    );
   });
   revalidatePath("/community");
   revalidatePath("/admin/community");
   redirect("/admin/community?saved=cleared");
+}
+
+/** Hide or publish every default community (all AI rooms plus Everyone) at once. */
+export async function setAllDefaultCommunityRoomsAction(formData: FormData) {
+  const admin = await assertAdmin("catalogue");
+  const hidden = String(formData.get("state") ?? "") === "hide";
+  let changed = 0;
+
+  mutateDb((db) => {
+    if (!db.communityDefaultRooms) db.communityDefaultRooms = {};
+    const overrides = db.communityDefaultRooms;
+    const setHidden = (id: string) => {
+      const current = overrides[id] ?? {};
+      if (Boolean(current.hidden) !== hidden) changed += 1;
+      overrides[id] = { ...current, hidden };
+    };
+    for (const ai of db.ai) setHidden(ai.id);
+    setHidden(UNIVERSAL_AI_ID);
+    logAdminAction(
+      db,
+      admin,
+      hidden ? "all communities hidden" : "all communities published",
+      "Community-wide control",
+      `${changed} default room${changed === 1 ? "" : "s"} changed`,
+    );
+  });
+
+  revalidatePath("/community");
+  revalidatePath("/admin/community");
+  redirect(`/admin/community?saved=${hidden ? "hidden-all" : "published-all"}`);
 }
 
 /* ============================== polls ============================== */

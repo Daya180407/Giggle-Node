@@ -9,6 +9,9 @@ declare global {
       open: () => void;
       on: (event: string, handler: (...args: unknown[]) => void) => void;
     };
+    Cashfree?: (options: { mode: "sandbox" | "production" }) => {
+      checkout: (options: { paymentSessionId: string; redirectTarget?: "_self" | "_blank" | "_modal" }) => Promise<void>;
+    };
   }
 }
 
@@ -24,12 +27,14 @@ export type CheckoutPayment = {
 
 export type CheckoutConfig = {
   online: boolean;
-  manual: boolean;
+  keyId: string;
+  cashfree: {
+    enabled: boolean;
+    mode: "sandbox" | "production";
+    upi: boolean;
+    internationalCards: boolean;
+  };
   upiIndiaOnly: boolean;
-  manualUpiId: string;
-  manualUpiName: string;
-  manualBank: string;
-  manualNote: string;
 };
 
 function money(amount: number, currency: string): string {
@@ -38,9 +43,8 @@ function money(amount: number, currency: string): string {
     : `₹${Math.round(amount).toLocaleString("en-IN")}`;
 }
 
-function loadCheckoutScript(): Promise<void> {
-  if (window.Razorpay) return Promise.resolve();
-  const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay-checkout="1"]');
+function loadScript(src: string, attr: string): Promise<void> {
+  const existing = document.querySelector<HTMLScriptElement>(`script[data-${attr}="1"]`);
   if (existing) {
     return new Promise((resolve, reject) => {
       existing.addEventListener("load", () => resolve());
@@ -49,13 +53,23 @@ function loadCheckoutScript(): Promise<void> {
   }
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.src = src;
     script.async = true;
-    script.dataset.razorpayCheckout = "1";
+    script.dataset[attr] = "1";
     script.onload = () => resolve();
     script.onerror = () => reject(new Error("Checkout script failed to load"));
     document.body.appendChild(script);
   });
+}
+
+function loadRazorpay(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return loadScript("https://checkout.razorpay.com/v1/checkout.js", "razorpayCheckout");
+}
+
+function loadCashfree(): Promise<void> {
+  if (window.Cashfree) return Promise.resolve();
+  return loadScript("https://sdk.cashfree.com/js/v3/cashfree.js", "cashfreeCheckout");
 }
 
 export default function CheckoutPay({
@@ -75,12 +89,13 @@ export default function CheckoutPay({
   const router = useRouter();
   const [status, setStatus] = useState<"idle" | "opening" | "verifying">("idle");
   const [error, setError] = useState("");
+  const [phone, setPhone] = useState("");
 
-  async function pay() {
+  async function payRazorpay() {
     setError("");
     setStatus("opening");
     try {
-      await loadCheckoutScript();
+      await loadRazorpay();
       const response = await fetch("/api/payments/razorpay/order", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -129,7 +144,7 @@ export default function CheckoutPay({
             setError("Payment window closed. Nothing was charged — you can try again.");
           },
         },
-        handler: async (response: {
+        handler: async (result: {
           razorpay_payment_id?: string;
           razorpay_order_id?: string;
           razorpay_signature?: string;
@@ -141,18 +156,18 @@ export default function CheckoutPay({
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
                 paymentId: payment.id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
+                razorpay_payment_id: result.razorpay_payment_id,
+                razorpay_order_id: result.razorpay_order_id,
+                razorpay_signature: result.razorpay_signature,
               }),
             });
-            const result = (await verify.json()) as { ok?: boolean; error?: string };
-            if (verify.ok && result.ok) {
+            const verified = (await verify.json()) as { ok?: boolean; error?: string };
+            if (verify.ok && verified.ok) {
               router.push(`/payment/success?id=${encodeURIComponent(payment.id)}`);
               return;
             }
             router.push(
-              `/payment/failed?id=${encodeURIComponent(payment.id)}&reason=${encodeURIComponent(result.error ?? "verification")}`,
+              `/payment/failed?id=${encodeURIComponent(payment.id)}&reason=${encodeURIComponent(verified.error ?? "verification")}`,
             );
           } catch {
             router.push(`/payment/failed?id=${encodeURIComponent(payment.id)}&reason=network`);
@@ -171,6 +186,42 @@ export default function CheckoutPay({
     }
   }
 
+  async function payCashfree() {
+    setError("");
+    const digits = phone.replace(/\D+/g, "");
+    if (digits.length !== 10) {
+      setError("Enter a 10 digit mobile number. Cashfree sends the payment receipt to it.");
+      return;
+    }
+    setStatus("opening");
+    try {
+      await loadCashfree();
+      const response = await fetch("/api/payments/cashfree/order", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paymentId: payment.id, phone: digits }),
+      });
+      const order = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        paymentSessionId?: string;
+        mode?: "sandbox" | "production";
+      };
+      if (!response.ok || !order.ok || !order.paymentSessionId || !window.Cashfree) {
+        setStatus("idle");
+        setError(order.error ?? "Could not start the Cashfree payment. Please try again.");
+        return;
+      }
+      const checkout = window.Cashfree({ mode: order.mode === "production" ? "production" : "sandbox" });
+      // The gateway sends the buyer back to our return route, which verifies the
+      // order on the server before the payment is marked paid.
+      await checkout.checkout({ paymentSessionId: order.paymentSessionId, redirectTarget: "_self" });
+    } catch {
+      setStatus("idle");
+      setError("Could not open the Cashfree payment page. Check your connection and try again.");
+    }
+  }
+
   return (
     <div className="mt-5 space-y-4">
       {error ? (
@@ -183,7 +234,7 @@ export default function CheckoutPay({
         <div className="rounded-2xl border border-line bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-sm font-bold text-ink">Pay online</p>
+              <p className="text-sm font-bold text-ink">Pay by UPI or card</p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 Secure Razorpay checkout. Your card details never touch our server.
               </p>
@@ -208,7 +259,7 @@ export default function CheckoutPay({
 
           <button
             type="button"
-            onClick={pay}
+            onClick={payRazorpay}
             disabled={status !== "idle"}
             className="btn btn-primary mt-3 w-full !py-2.5 text-sm"
           >
@@ -219,42 +270,72 @@ export default function CheckoutPay({
                 : `Pay ${money(payment.amount, payment.currency)}`}
           </button>
           <p className="mt-2 text-center text-[10.5px] text-muted">
-            You will receive a payment slip on {payment.customerEmail} as soon as the payment is confirmed.
+            A payment slip is emailed to {payment.customerEmail} as soon as the payment is confirmed.
           </p>
         </div>
       ) : null}
 
-      {config.manual ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
-          <p className="text-sm font-bold text-amber-900">Or pay by manual transfer</p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-amber-800">
-            {config.manualNote || "Pay by UPI or bank transfer and send us the reference — we confirm it by hand."}
-          </p>
-          <dl className="mt-3 space-y-1.5 text-[12px] text-amber-900">
-            {config.manualUpiId ? (
-              <div className="flex flex-wrap gap-x-2">
-                <dt className="font-semibold">UPI ID:</dt>
-                <dd className="select-all font-mono">{config.manualUpiId}</dd>
-                {config.manualUpiName ? <dd className="text-amber-700">({config.manualUpiName})</dd> : null}
-              </div>
-            ) : null}
-            {config.manualBank ? (
-              <div>
-                <dt className="font-semibold">Bank details:</dt>
-                <dd className="mt-0.5 whitespace-pre-line font-mono text-[11.5px] leading-relaxed">{config.manualBank}</dd>
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="font-semibold">Reference:</dt>
-              <dd className="font-mono">{payment.reference}</dd>
+      {config.cashfree.enabled ? (
+        <div className="rounded-2xl border border-line bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-ink">Pay with UPI, wallet or card</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Secure Cashfree checkout. Works for Indian UPI and for international cards.
+              </p>
             </div>
-          </dl>
-          <p className="mt-2 text-[11px] leading-relaxed text-amber-800">
-            Mention <strong>{payment.reference}</strong> in the transfer note and reply to the request confirmation. Your
-            placement goes live once the admin confirms the money; the payment slip is emailed after that.
+            {config.cashfree.mode === "sandbox" ? (
+              <span className="chip bg-amber-50 text-amber-700">Test mode</span>
+            ) : (
+              <span className="chip bg-emerald-50 text-emerald-700">Instant confirmation</span>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+            {config.cashfree.upi ? <span className="chip bg-brand-soft text-brand">UPI</span> : null}
+            <span className="chip bg-slate-100 text-slate-600">Cards</span>
+            <span className="chip bg-slate-100 text-slate-600">Netbanking</span>
+            <span className="chip bg-slate-100 text-slate-600">Wallets</span>
+            {config.cashfree.internationalCards ? (
+              <span className="chip bg-slate-100 text-slate-600">International cards</span>
+            ) : null}
+          </div>
+
+          <label className="label mt-3" htmlFor="cashfreePhone">
+            Mobile number
+          </label>
+          <input
+            id="cashfreePhone"
+            name="phone"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            maxLength={14}
+            className="field text-sm"
+            placeholder="10 digit mobile number"
+          />
+          <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
+            Cashfree needs a 10 digit number to issue the payment receipt. It is used for this payment only.
           </p>
+
+          <button
+            type="button"
+            onClick={payCashfree}
+            disabled={status !== "idle"}
+            className="btn btn-primary mt-3 w-full !py-2.5 text-sm"
+          >
+            {status === "opening" ? "Opening Cashfree checkout…" : `Pay ${money(payment.amount, payment.currency)} with Cashfree`}
+          </button>
         </div>
       ) : null}
+
+      <p className="rounded-xl border border-line bg-slate-50 px-3 py-2.5 text-[10.5px] leading-relaxed text-slate-600">
+        All creatives and destinations are subject to review. A campaign may be cancelled at any time. If a campaign is
+        cancelled, the undelivered portion is refunded pro rata and the reason is sent by email. Refunds are issued once
+        per payment and are final.
+      </p>
     </div>
   );
 }

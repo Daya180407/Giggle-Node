@@ -92,6 +92,40 @@ export async function fetchRazorpayPayment(
   return call<RazorpayPayment>(settings, `/payments/${encodeURIComponent(paymentId)}`);
 }
 
+export type RazorpayRefund = {
+  id: string;
+  payment_id?: string;
+  amount?: number;
+  currency?: string;
+  status?: "pending" | "processed" | "failed" | string;
+  created_at?: number;
+};
+
+/**
+ * Refunds money to the original instrument. The caller sends its own idempotency
+ * key, so a retried refund can never take the money out twice.
+ */
+export async function createRazorpayRefund(
+  settings: PaymentSettings,
+  input: { paymentId: string; amount: number; currency: "INR" | "USD"; key: string; note?: string },
+): Promise<Result<RazorpayRefund>> {
+  if (!/^pay_[A-Za-z0-9]+$/.test(input.paymentId)) {
+    return { ok: false, error: "That Razorpay payment id is not valid." };
+  }
+  const amount = amountInMinorUnits(input.amount, input.currency);
+  if (amount < 100) return { ok: false, error: "The refund amount is too small for Razorpay." };
+  return call<RazorpayRefund>(settings, `/payments/${encodeURIComponent(input.paymentId)}/refund`, {
+    method: "POST",
+    headers: { "x-razorpay-idempotency-key": input.key.slice(0, 64) },
+    body: JSON.stringify({
+      amount,
+      speed: "normal",
+      receipt: input.key.slice(0, 40),
+      notes: { reason: (input.note ?? "Campaign cancelled").slice(0, 120) },
+    }),
+  });
+}
+
 /** Small credential probe for the admin panel ("Test keys"). */
 export async function checkRazorpayKeys(
   settings: PaymentSettings,

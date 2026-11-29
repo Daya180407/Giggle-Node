@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { addSponsorPlacementAction } from "@/app/actions";
+import { formatConvertedMoney } from "@/lib/currency";
 import { appListLabel, money, SPONSOR_SLOTS, sponsorSlotsFor } from "@/lib/sponsors";
 import type { SponsorSlotKey } from "@/lib/types";
 
@@ -16,12 +17,15 @@ export default function SponsorPlacementForm({
   categories,
   prices,
   currency,
+  rate,
 }: {
   ais: { id: string; name: string; categoryName: string }[];
   apps: { slug: string; name: string; kind: "mobile" | "desktop" }[];
   categories: { slug: string; name: string }[];
   prices: Record<SponsorSlotKey, number>;
   currency: string;
+  /** rupees per US dollar, for the converted public price */
+  rate: number;
 }) {
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [listKey, setListKey] = useState("all");
@@ -161,7 +165,7 @@ export default function SponsorPlacementForm({
           >
             {slotChoices.map((row) => (
               <option key={row.key} value={row.key}>
-                {row.label} · {money(prices[row.key] ?? 0, currency)}
+                {row.label} · {money(prices[row.key] ?? 0, currency, rate)}
               </option>
             ))}
           </select>
@@ -169,7 +173,7 @@ export default function SponsorPlacementForm({
         </div>
         <div>
           <label className="label" htmlFor="sponsorAmount">
-            Amount charged ({currency === "USD" ? "$" : "₹"})
+            Amount charged (₹)
           </label>
           <input
             id="sponsorAmount"
@@ -185,8 +189,24 @@ export default function SponsorPlacementForm({
             onClick={() => setAmount(prices[slot] ?? 0)}
             className="mt-1 text-[11px] font-semibold text-brand"
           >
-            Use slot price ({money(prices[slot] ?? 0, currency)})
+            Use slot price ({money(prices[slot] ?? 0, currency, rate)})
           </button>
+          <p className="mt-1 text-[10.5px] text-muted">
+            Saved in rupees · shows as {formatConvertedMoney(amount, "USD", rate)} on the public site
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="sponsorStart">
+            Start date
+          </label>
+          <input
+            id="sponsorStart"
+            name="startsAt"
+            type="date"
+            defaultValue={new Date().toISOString().slice(0, 10)}
+            className="field"
+          />
+          <p className="mt-1 text-[11px] text-muted">A future date schedules the card; today starts it now.</p>
         </div>
         <div>
           <label className="label" htmlFor="sponsorDays">
@@ -196,13 +216,11 @@ export default function SponsorPlacementForm({
             id="sponsorDays"
             name="days"
             type="number"
-            min={0}
+            min={1}
             defaultValue={30}
             className="field"
           />
-          <p className="mt-1 text-[11px] text-muted">
-            The placement hides itself automatically after these days. 0 = no end date.
-          </p>
+          <p className="mt-1 text-[11px] text-muted">The placement hides itself automatically after these days.</p>
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="sponsorNote">

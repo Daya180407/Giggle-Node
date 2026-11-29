@@ -2,27 +2,33 @@
 
 import { useState } from "react";
 import { saveChatAdAction } from "@/app/actions";
+import { formatConvertedMoney } from "@/lib/currency";
 
 /**
  * Admin form for a sponsored chat card. Views are the product: the admin buys a
  * view budget and the card stops as soon as that budget has been served. The
- * estimated charge updates while typing.
+ * estimated charge updates while typing, and a live preview shows the creative
+ * exactly as it renders inside a chat message block.
  */
 export default function ChatAdForm({
   ais,
   apps,
   defaultCpm,
-  currencySymbol,
+  rate,
 }: {
   ais: { id: string; name: string; categoryName: string }[];
   apps: { slug: string; name: string; kind: "mobile" | "desktop" }[];
   defaultCpm: number;
-  currencySymbol: string;
+  /** rupees per US dollar, only used for the converted estimate */
+  rate: number;
 }) {
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
   const [views, setViews] = useState(10000);
   const [cpm, setCpm] = useState(defaultCpm);
+  const [headline, setHeadline] = useState("");
+  const [body, setBody] = useState("");
+  const [cta, setCta] = useState("Try it free");
 
   const targets =
     targetType === "ai"
@@ -111,6 +117,8 @@ export default function ChatAdForm({
           required
           minLength={4}
           maxLength={80}
+          value={headline}
+          onChange={(event) => setHeadline(event.target.value)}
           className="field"
           placeholder="Write 10× faster with Acme AI"
         />
@@ -123,7 +131,8 @@ export default function ChatAdForm({
           id="chatAdCta"
           name="ctaLabel"
           maxLength={24}
-          defaultValue="Try it free"
+          value={cta}
+          onChange={(event) => setCta(event.target.value)}
           className="field"
         />
       </div>
@@ -137,6 +146,8 @@ export default function ChatAdForm({
           required
           minLength={4}
           maxLength={160}
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
           className="field"
           placeholder="Draft, edit and publish in one place. Free plan, no card needed."
         />
@@ -175,7 +186,7 @@ export default function ChatAdForm({
       </div>
       <div>
         <label className="label" htmlFor="chatAdCpm">
-          CPM — price per 1000 views ({currencySymbol})
+          CPM — price per 1000 views (₹)
         </label>
         <input
           id="chatAdCpm"
@@ -198,16 +209,56 @@ export default function ChatAdForm({
         </label>
         <input id="chatAdDays" name="days" type="number" min={0} max={3650} defaultValue={0} className="field" />
       </div>
+      <div>
+        <label className="label" htmlFor="chatAdStart">
+          Start date (optional)
+        </label>
+        <input id="chatAdStart" name="startsAt" type="date" className="field" />
+        <p className="mt-1 text-[11px] text-muted">Leave empty to start serving right away.</p>
+      </div>
+      <div>
+        <label className="label" htmlFor="chatAdWeight">
+          Rotation weight (1–10)
+        </label>
+        <input
+          id="chatAdWeight"
+          name="weight"
+          type="number"
+          min={1}
+          max={10}
+          step={1}
+          defaultValue={1}
+          className="field"
+        />
+        <p className="mt-1 text-[11px] text-muted">
+          Heavier campaigns get more turns against other live cards in the same chat blocks.
+        </p>
+      </div>
+
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Estimated charge</p>
-        <p className="mt-1 text-xl font-extrabold text-ink">
-          {currencySymbol}
-          {estimated.toLocaleString("en-IN")}
-        </p>
+        <p className="mt-1 text-xl font-extrabold text-ink">₹{estimated.toLocaleString("en-IN")}</p>
         <p className="text-[10.5px] text-emerald-800">
-          {Math.max(0, views).toLocaleString("en-IN")} views × {currencySymbol}
-          {Math.max(0, cpm).toLocaleString("en-IN")} / 1000
+          {Math.max(0, views).toLocaleString("en-IN")} views × ₹{Math.max(0, cpm).toLocaleString("en-IN")} / 1000 ·{" "}
+          {formatConvertedMoney(estimated, "USD", rate)} on the public site
         </p>
+      </div>
+
+      <div className="rounded-xl border border-line bg-slate-50/70 p-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Live preview</p>
+        <div className="mt-2 rounded-xl border border-indigo-100 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="chip bg-amber-50 text-[9.5px] text-amber-700">Sponsored</span>
+            <span className="text-[9.5px] text-slate-400">Community chat</span>
+          </div>
+          <p className="mt-2 text-sm font-bold leading-snug text-ink">{headline || "Your headline appears here"}</p>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
+            {body || "A one-line description of the offer."}
+          </p>
+          <span className="mt-2 inline-block rounded-lg bg-brand px-3 py-1.5 text-[11px] font-semibold text-white">
+            {cta || "Learn more"}
+          </span>
+        </div>
       </div>
 
       <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 text-[11.5px] leading-relaxed text-amber-900 sm:col-span-2">

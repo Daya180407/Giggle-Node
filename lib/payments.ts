@@ -1,4 +1,13 @@
-import type { Payment, PaymentProvider, PaymentSettings, PaymentStatus } from "./types";
+import type {
+  AdCancellation,
+  CashfreeSettings,
+  OnlineGateway,
+  Payment,
+  PaymentProvider,
+  PaymentRefund,
+  PaymentSettings,
+  PaymentStatus,
+} from "./types";
 
 /**
  * Payment rules that are pure functions on purpose: the checkout page, the admin
@@ -6,10 +15,35 @@ import type { Payment, PaymentProvider, PaymentSettings, PaymentStatus } from ".
  * Nothing in this file touches the database or a secret store.
  */
 
+/** Cashfree defaults: sandbox until the admin saves live credentials and tests them. */
+export const DEFAULT_CASHFREE_SETTINGS: CashfreeSettings = {
+  enabled: false,
+  mode: "sandbox",
+  appId: "",
+  secretKey: "",
+  webhookSecret: "",
+  upi: true,
+  cards: true,
+  netbanking: true,
+  wallets: true,
+  internationalCards: false,
+  autoCapture: true,
+  orderExpiryMinutes: 45,
+  refundMode: "approval",
+  absorbFee: true,
+  lastCheckedAt: null,
+  lastError: null,
+};
+
+/**
+ * Razorpay is the primary gateway and Cashfree is the second one, so an outage on
+ * either still leaves the advertiser a working checkout. Manual transfers are no
+ * longer offered to advertisers; the flag and its fields stay readable so old
+ * orders and the admin "mark as paid" path keep working.
+ */
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   razorpayEnabled: false,
-  /** the site starts on the manual invoice flow, exactly as before */
-  manualEnabled: true,
+  manualEnabled: false,
   razorpayKeyId: "",
   razorpayKeySecret: "",
   razorpayWebhookSecret: "",
@@ -20,6 +54,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   manualBank: "",
   manualNote:
     "Pay by UPI or bank transfer, then email the reference to us. Your placement goes live once the transfer is confirmed.",
+  cashfree: DEFAULT_CASHFREE_SETTINGS,
   currency: "INR",
   lastCheckedAt: null,
   lastError: null,
@@ -53,10 +88,36 @@ export function onlinePaymentsEnabled(settings: PaymentSettings): boolean {
   return settings.razorpayEnabled && razorpayConfigured(settings);
 }
 
+/** Cashfree needs the app id and the secret key before it can open a checkout. */
+export function cashfreeConfigured(settings: CashfreeSettings): boolean {
+  return Boolean(settings.appId.trim() && settings.secretKey.trim());
+}
+
+/** The second gateway is live only when an admin turned it on and saved credentials. */
+export function cashfreeEnabled(settings: PaymentSettings): boolean {
+  return Boolean(settings.cashfree?.enabled) && cashfreeConfigured(settings.cashfree);
+}
+
+/** Human name printed on slips, ledgers and refund emails. */
+export function providerLabel(provider: PaymentProvider): string {
+  if (provider === "razorpay") return "Razorpay";
+  if (provider === "cashfree") return "Cashfree";
+  return "Manual transfer";
+}
+
+/** The online gateways an advertiser can pick right now. */
+export function onlineGateways(settings: PaymentSettings): OnlineGateway[] {
+  const gateways: OnlineGateway[] = [];
+  if (onlinePaymentsEnabled(settings)) gateways.push("razorpay");
+  if (cashfreeEnabled(settings)) gateways.push("cashfree");
+  return gateways;
+}
+
 /** The payment options the checkout page offers, in display order. */
 export function paymentModes(settings: PaymentSettings): PaymentProvider[] {
   const modes: PaymentProvider[] = [];
   if (onlinePaymentsEnabled(settings)) modes.push("razorpay");
+  if (cashfreeEnabled(settings)) modes.push("cashfree");
   if (settings.manualEnabled) modes.push("manual");
   return modes;
 }
@@ -67,6 +128,12 @@ export function publicPaymentConfig(settings: PaymentSettings) {
     online: onlinePaymentsEnabled(settings),
     manual: settings.manualEnabled,
     keyId: onlinePaymentsEnabled(settings) ? settings.razorpayKeyId.trim() : "",
+    cashfree: {
+      enabled: cashfreeEnabled(settings),
+      mode: settings.cashfree?.mode === "production" ? ("production" as const) : ("sandbox" as const),
+      upi: settings.cashfree?.upi !== false,
+      internationalCards: Boolean(settings.cashfree?.internationalCards),
+    },
     currency: settings.currency,
     upiIndiaOnly: settings.upiIndiaOnly,
     manualUpiId: settings.manualUpiId.trim(),
@@ -244,7 +311,7 @@ export function paymentSlipBody(input: {
     `For:          ${input.description}`,
     `Amount paid:  ${amount}`,
     `Method:       ${method}`,
-    `Gateway:      ${input.provider === "razorpay" ? "Razorpay" : "Manual transfer"}`,
+    `Gateway:      ${providerLabel(input.provider)}`,
   ];
   if (input.gatewayPaymentId) lines.push(`Payment ID:   ${input.gatewayPaymentId}`);
   lines.push(
@@ -293,4 +360,105 @@ export function paymentTotals(payments: Payment[], now = new Date()): PaymentTot
     openCount: open.length,
     failedCount: payments.filter((payment) => payment.status === "failed").length,
   };
+}
+
+/* -------------------------------- refunds -------------------------------- */
+
+const DAY_MS = 86_400_000;
+
+export const CANCELLATION_REASON_LABELS: Record<AdCancellation["reasonCode"], string> = {
+  policy: "Policy or content violation",
+  advertiser: "Advertiser request",
+  technical: "Technical or delivery problem",
+  payment: "Payment or billing problem",
+  other: "Other",
+};
+
+export const REFUND_STATUS_LABELS: Record<PaymentRefund["status"], string> = {
+  none: "No refund",
+  pending: "Refund queued",
+  processed: "Refunded",
+  failed: "Refund failed",
+};
+
+/** What a cancelled campaign keeps and what goes back to the advertiser. */
+export type RefundQuote = {
+  deliveredUnits: number;
+  totalUnits: number;
+  deliveredValue: number;
+  refundAmount: number;
+  basis: "views" | "days";
+};
+
+function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.max(0, value) * 100) / 100;
+}
+
+function dayValue(value?: string | null): number | null {
+  if (!value) return null;
+  const parsed = new Date(`${String(value).slice(0, 10)}T00:00:00Z`).getTime();
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Chat campaigns are sold in views, so the refund keeps exactly the delivered
+ * share of the money: deliveredValue = amount × served / purchased.
+ * Over-delivery is capped at the bought quantity, which makes the refund zero.
+ */
+export function refundQuoteForChat(input: {
+  amount: number;
+  viewsPurchased: number;
+  viewsServed: number;
+}): RefundQuote {
+  const amount = roundMoney(input.amount);
+  const purchased = Math.max(1, Math.round(input.viewsPurchased || 0));
+  const served = Math.max(0, Math.round(input.viewsServed || 0));
+  const deliveredUnits = Math.min(purchased, served);
+  const deliveredValue = roundMoney((amount * deliveredUnits) / purchased);
+  return {
+    deliveredUnits,
+    totalUnits: purchased,
+    deliveredValue,
+    refundAmount: Math.max(0, roundMoney(amount - deliveredValue)),
+    basis: "views",
+  };
+}
+
+/**
+ * Day-priced placements keep one full day for every calendar day they were live,
+ * including today, so a cancellation never refunds a day that already ran.
+ */
+export function refundQuoteForPlacement(
+  input: { amount: number; days: number; startsAt?: string | null; until?: string | null },
+  now = new Date(),
+): RefundQuote {
+  const amount = roundMoney(input.amount);
+  const days = Math.max(1, Math.round(input.days || 1));
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const until = dayValue(input.until);
+  const start = dayValue(input.startsAt) ?? (until != null ? until - (days - 1) * DAY_MS : today);
+  const rawUsed = start > today ? 0 : Math.floor((today - start) / DAY_MS) + 1;
+  const deliveredUnits = Math.max(0, Math.min(days, rawUsed));
+  const deliveredValue = roundMoney((amount * deliveredUnits) / days);
+  return {
+    deliveredUnits,
+    totalUnits: days,
+    deliveredValue,
+    refundAmount: Math.max(0, roundMoney(amount - deliveredValue)),
+    basis: "days",
+  };
+}
+
+/** Short plain-English summary used on the cancel preview and in the email. */
+export function refundQuoteLine(quote: RefundQuote, currency: "INR" | "USD" = "INR"): string {
+  if (quote.basis === "views") {
+    return `${quote.deliveredUnits.toLocaleString("en-IN")} of ${quote.totalUnits.toLocaleString("en-IN")} views delivered (${formatPaymentMoney(quote.deliveredValue, currency)})`;
+  }
+  return `${quote.deliveredUnits} of ${quote.totalUnits} days delivered (${formatPaymentMoney(quote.deliveredValue, currency)})`;
+}
+
+/** A payment is refundable only while no refund has ever been recorded on it. */
+export function refundAvailable(payment: Pick<Payment, "refund">): boolean {
+  return !payment.refund;
 }

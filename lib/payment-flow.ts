@@ -1,13 +1,15 @@
 import "server-only";
 import { headers } from "next/headers";
+import { chatAdCpm } from "./ads";
 import { getCategories } from "./categories";
 import { deliverEmails, mailerConfigured } from "./mailer";
 import { pushNotification, queueEmail } from "./notify";
+import { inrFromUsd, inrPerUsd } from "./currency";
 import { countryFromHeaders, formatPaymentMoney, paymentSlipBody } from "./payments";
 import { getSiteSettings } from "./settings";
 import { flushPendingWrites, mutateDb, readDb } from "./store";
-import { money, placementListLabel, slotMeta } from "./sponsors";
-import type { DB, Payment, SponsorRequest } from "./types";
+import { bookingEndDate, money, placementListLabel, slotConflicts, firstFreeSlot, sponsorToday, slotMeta, sponsorManagePath } from "./sponsors";
+import type { ChatAd, DB, Payment, PaymentProvider, SponsorPlacement, SponsorRequest } from "./types";
 
 /**
  * Server-side payment lifecycle: a Razorpay order (or a manual transfer) becomes
@@ -27,11 +29,20 @@ export async function requestCountry(): Promise<string> {
 /** Booking description shared by checkout, the slip and the admin ledger. */
 export function sponsorPaymentDescription(
   db: DB,
-  request: Pick<SponsorRequest, "company" | "targetName" | "slot" | "listKey" | "targetType">,
+  request: Pick<
+    SponsorRequest,
+    "company" | "targetName" | "slot" | "listKey" | "targetType" | "kind" | "viewsPurchased" | "cpm" | "startsAt" | "days"
+  >,
 ): string {
+  if (request.kind === "chat") {
+    const views = Math.max(0, Math.round(request.viewsPurchased ?? 0));
+    const cpm = Math.max(0, Math.round(request.cpm ?? 0));
+    return `${request.company} — ${request.targetName} · chat campaign · ${views.toLocaleString("en-IN")} views at ₹${cpm.toLocaleString("en-IN")} CPM${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
+  }
   const names = new Map(getCategories(db).map((category) => [category.slug, category.name]));
   const listLabel = placementListLabel(request, (slug) => names.get(slug) ?? slug);
-  return `${request.company} — ${request.targetName} · ${slotMeta(request.slot)?.short ?? request.slot} in ${listLabel} · ${BOOKING_DAYS} days`;
+  const days = Math.max(1, Math.round(request.days ?? BOOKING_DAYS));
+  return `${request.company} — ${request.targetName} · ${slotMeta(request.slot)?.short ?? request.slot} in ${listLabel} · ${days} days${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
 }
 
 /**
@@ -41,7 +52,7 @@ export function sponsorPaymentDescription(
 export function openPaymentForRequest(
   db: DB,
   request: SponsorRequest,
-  input: { id: string; site: string; country?: string; provider: "razorpay" | "manual" },
+  input: { id: string; site: string; country?: string; provider: PaymentProvider },
 ): Payment | null {
   if (!Array.isArray(db.payments)) db.payments = [];
   const existing = db.payments.find(
@@ -69,7 +80,9 @@ export function openPaymentForRequest(
     sponsorRequestId: request.id,
     description: sponsorPaymentDescription(db, request),
     amount: request.price,
-    currency: getSiteSettings(db).payments.currency,
+    // Razorpay collects in INR and the card issuer converts at its live rate;
+    // the request price is always saved in rupees.
+    currency: "INR",
     customerName: request.contactName,
     customerEmail: request.email,
     customerCountry: input.country ?? "",
@@ -88,41 +101,162 @@ export function openPaymentForRequest(
   return row;
 }
 
-/** Books the placement the payment paid for, keeping any existing booking in place. */
-function bookPlacementForPayment(db: DB, request: SponsorRequest, payment: Payment): void {
+export type BookingResult = {
+  placement?: SponsorPlacement;
+  chatAd?: ChatAd;
+  /** set when the requested slot was taken and the booking moved to the next free one */
+  movedFrom?: string;
+};
+
+/**
+ * Turns a paid / approved self-serve request into the live booking. Idempotent:
+ * the row is reused when a request already has a placement or chat campaign.
+ *
+ * A slot is exclusive. If another advertiser took it while the payment was in
+ * flight, the booking moves to the next free position on the same list instead
+ * of displacing a customer who already paid — and the admin gets a notification.
+ */
+export function bookRequestForPayment(
+  db: DB,
+  request: SponsorRequest,
+  payment: Pick<Payment, "id" | "reference" | "amount" | "currency">,
+  adminNote?: string,
+): BookingResult {
+  const amountInr =
+    payment.currency === "USD"
+      ? inrFromUsd(payment.amount, inrPerUsd(getSiteSettings(db).appearance))
+      : payment.amount;
+
+  if (request.kind === "chat") {
+    if (!Array.isArray(db.chatAds)) db.chatAds = [];
+    const views = Math.max(100, Math.min(5_000_000, Math.round(request.viewsPurchased ?? 0)));
+    const cpm = Math.max(0, Math.round(request.cpm ?? chatAdCpm(db)));
+    const creativeName = request.company || request.targetName;
+    const fallbackUrl = /^https?:\/\//i.test(request.url ?? "")
+      ? (request.url as string)
+      : request.targetType === "ai"
+        ? `/ai/${request.targetSlug}`
+        : "/#apps";
+    const existing = db.chatAds.find((ad) => ad.requestId === request.id || ad.id === request.chatAdId);
+    if (existing) {
+      existing.name = creativeName;
+      existing.headline = request.headline ?? existing.headline;
+      existing.body = request.body ?? existing.body;
+      existing.ctaLabel = request.ctaLabel || existing.ctaLabel;
+      existing.url = fallbackUrl;
+      existing.targetId = request.targetId;
+      existing.targetType = request.targetType;
+      existing.targetName = request.targetName;
+      existing.targetSlug = request.targetSlug;
+      existing.cpm = cpm;
+      existing.viewsPurchased = views;
+      existing.startsAt = request.startsAt ?? null;
+      existing.until = request.until ?? null;
+      existing.active = true;
+      existing.company = request.company;
+      request.chatAdId = existing.id;
+      return { chatAd: existing };
+    }
+    const id = `cad_${payment.id.slice(-10)}`;
+    const row: ChatAd = {
+      id,
+      name: creativeName,
+      advertiserEmail: request.email,
+      targetType: request.targetType,
+      targetId: request.targetId,
+      targetName: request.targetName,
+      targetSlug: request.targetSlug,
+      headline: request.headline || `${request.targetName} on ${getSiteSettings(db).siteName}`,
+      body: request.body || "Sponsored recommendation from our partner.",
+      ctaLabel: request.ctaLabel || "Learn more",
+      url: fallbackUrl,
+      cpm,
+      viewsPurchased: views,
+      viewsServed: 0,
+      clicks: 0,
+      until: request.until ?? null,
+      startsAt: request.startsAt ?? null,
+      weight: Math.min(10, Math.max(1, Math.round(request.weight ?? 1))),
+      active: true,
+      reportToken: `adrep_${payment.id.slice(-10)}_${request.id.slice(-6)}`,
+      createdAt: new Date().toISOString(),
+      createdBy: adminNote ? "Self-serve · approved" : "Self-serve · online payment",
+      requestId: request.id,
+      company: request.company,
+    };
+    db.chatAds.unshift(row);
+    request.chatAdId = id;
+    return { chatAd: row };
+  }
+
   if (!Array.isArray(db.sponsorPlacements)) db.sponsorPlacements = [];
-  const until = new Date(Date.now() + BOOKING_DAYS * 86400000).toISOString().slice(0, 10);
-  const note = `Paid online · ${payment.reference} · ${request.company}`;
+  const start = request.startsAt && /^\d{4}-\d{2}-\d{2}$/.test(request.startsAt) ? request.startsAt : sponsorToday();
+  const days = Math.max(1, Math.min(3650, Math.round(request.days ?? BOOKING_DAYS)));
+  const until = bookingEndDate(start, days);
+  const note = adminNote ?? `Paid online · ${payment.reference} · ${request.company}`;
   const existing = db.sponsorPlacements.find(
-    (placement) =>
-      placement.targetType === request.targetType &&
-      placement.targetId === request.targetId &&
-      placement.listKey === request.listKey &&
-      placement.slot === request.slot,
+    (placement) => placement.requestId === request.id || placement.id === request.placementId,
   );
   if (existing) {
+    existing.targetType = request.targetType;
+    existing.targetId = request.targetId;
+    existing.targetName = request.targetName;
+    existing.targetSlug = request.targetSlug;
+    existing.listKey = request.listKey;
+    existing.slot = request.slot;
+    existing.startsAt = start;
+    existing.days = days;
     existing.until = until;
     existing.active = true;
-    existing.amount = payment.amount;
+    existing.amount = amountInr;
     existing.note = note;
-    return;
+    request.placementId = existing.id;
+    return { placement: existing };
   }
-  db.sponsorPlacements.unshift({
-    id: `sp_${payment.id.slice(-10)}`,
+
+  let slot = request.slot;
+  let movedFrom: string | undefined;
+  const conflict = slotConflicts(db, request.targetType, request.listKey, request.slot, start, days);
+  if (conflict.length) {
+    // Continue from the requested position, not from the top of the list, so a
+    // paid booking lands on the next free slot instead of a premium podium.
+    const free = firstFreeSlot(db, request.targetType, request.listKey, start, days, request.slot);
+    if (free) {
+      movedFrom = slotMeta(request.slot)?.short ?? request.slot;
+      slot = free;
+      // Keep the request in sync with the booking that was actually created, so
+      // the advertiser's manage page and the staff notification show the moved
+      // position instead of the one that was taken.
+      request.slot = free;
+      request.note = `${request.note ? `${request.note} · ` : ""}Moved from ${movedFrom} because the slot was booked`;
+    }
+  }
+  const id = `sp_${payment.id.slice(-10)}`;
+  const row: SponsorPlacement = {
+    id,
     targetType: request.targetType,
     targetId: request.targetId,
     targetName: request.targetName,
     targetSlug: request.targetSlug,
     listKey: request.listKey,
-    slot: request.slot,
-    amount: payment.amount,
+    slot,
+    amount: amountInr,
     until,
     active: true,
-    note,
+    startsAt: start,
+    days,
+    requestId: request.id,
+    company: request.company,
+    advertiserEmail: request.email,
+    note: movedFrom ? `${note} · moved from ${movedFrom} (slot was booked)` : note,
     views: 0,
     clicks: 0,
+    reportToken: `sprpt_${payment.id.slice(-10)}_${request.id.slice(-6)}`,
     createdAt: new Date().toISOString(),
-  });
+  };
+  db.sponsorPlacements.unshift(row);
+  request.placementId = id;
+  return { placement: row, movedFrom };
 }
 
 export type CompletePaymentResult = {
@@ -140,7 +274,12 @@ export type CompletePaymentResult = {
  */
 export async function completePayment(
   paymentId: string,
-  options: { method?: "upi" | "card" | "manual"; gatewayPaymentId?: string | null } = {},
+  options: {
+    method?: "upi" | "card" | "manual";
+    gatewayPaymentId?: string | null;
+    /** which online gateway confirmed it; inferred from the saved order when omitted */
+    gateway?: "razorpay" | "cashfree";
+  } = {},
 ): Promise<CompletePaymentResult> {
   const current = (readDb().payments ?? []).find((payment) => payment.id === paymentId);
   if (!current) return { ok: false, error: "That payment order no longer exists." };
@@ -163,18 +302,55 @@ export async function completePayment(
     payment.updatedAt = now;
     payment.failureReason = null;
     payment.method = method;
-    if (options.gatewayPaymentId) payment.razorpayPaymentId = options.gatewayPaymentId;
+    // The gateway that actually settled this order, so the refund goes back
+    // through the same one and the slip prints the right name.
+    const gateway =
+      options.gateway ?? (method === "manual" ? null : payment.cashfreeOrderId ? "cashfree" : "razorpay");
+    if (gateway) {
+      payment.gateway = gateway;
+      if (gateway === "cashfree") {
+        payment.cashfreePaymentId = options.gatewayPaymentId ?? payment.cashfreePaymentId ?? null;
+      } else {
+        payment.razorpayPaymentId = options.gatewayPaymentId ?? payment.razorpayPaymentId;
+      }
+    }
 
     const request = (db.sponsorRequests ?? []).find((row) => row.id === payment.sponsorRequestId);
+    // A manual transfer is confirmed by the admin, so it always needs the second
+    // approval step. Online money books itself when auto-book is on.
+    const manualMoney = method === "manual";
     if (request) {
       request.paymentStatus = "paid";
       request.paymentId = payment.id;
       request.paidAt = now;
-      if (settings.payments.autoBookPaid) bookPlacementForPayment(db, request, payment);
+      if (settings.payments.autoBookPaid && !manualMoney) {
+        const booked = bookRequestForPayment(db, request, payment);
+        // Online money needs no admin step, so the request leaves the review queue.
+        request.status = "approved";
+        request.reviewedAt = now;
+        request.reviewedBy = "Automatic · online payment";
+        if (booked.movedFrom) {
+          pushNotification(db, {
+            title: "Paid slot was already taken",
+            body: `${request.company}'s ${booked.movedFrom} booking moved to ${slotMeta(request.slot)?.short ?? request.slot} because the slot was already booked.`,
+            href: "/admin/sponsors",
+            kind: "system",
+            audience: "staff",
+          });
+        }
+      } else if (manualMoney) {
+        pushNotification(db, {
+          title: `Manual payment received: ${formatPaymentMoney(payment.amount, payment.currency)}`,
+          body: `${request.company} paid by manual transfer. Open Sponsors to approve the booking for ${request.targetName}.`,
+          href: "/admin/sponsors",
+          kind: "system",
+          audience: "staff",
+        });
+      }
     }
 
     pushNotification(db, {
-      title: `Payment received: ${money(payment.amount, payment.currency)}`,
+      title: `Payment received: ${formatPaymentMoney(payment.amount, payment.currency)}`,
       body: `${payment.customerName} paid for ${payment.description}. Reference ${payment.reference}.`,
       href: "/admin/payments",
       kind: "system",
@@ -182,6 +358,9 @@ export async function completePayment(
     });
 
     const site = settings.siteName || "GiggleNode";
+    // The advertiser can edit a wrong tool choice or read analytics from this
+    // private link; it rides along on the payment slip.
+    const manageLine = request?.manageToken ? `\n\nManage your booking: ${sponsorManagePath(request.manageToken)}` : "";
     const queued = queueEmail(
       db,
       settings.email,
@@ -189,24 +368,25 @@ export async function completePayment(
         to: payment.customerEmail,
         kind: "payment-slip",
         subject: `Payment slip ${payment.reference} — ${site}`,
-        body: paymentSlipBody({
-          site,
-          reference: payment.reference,
-          date: new Date(payment.paidAt ?? now).toLocaleDateString("en-IN", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          }),
-          customerName: payment.customerName,
-          customerEmail: payment.customerEmail,
-          description: payment.description,
-          amount: payment.amount,
-          currency: payment.currency,
-          provider: payment.provider,
-          method,
-          gatewayPaymentId: payment.razorpayPaymentId,
-          supportEmail: settings.supportEmail,
-        }),
+        body:
+          paymentSlipBody({
+            site,
+            reference: payment.reference,
+            date: new Date(payment.paidAt ?? now).toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            }),
+            customerName: payment.customerName,
+            customerEmail: payment.customerEmail,
+            description: payment.description,
+            amount: payment.amount,
+            currency: payment.currency,
+            provider: payment.provider,
+            method,
+            gatewayPaymentId: payment.gateway === "cashfree" ? payment.cashfreePaymentId : payment.razorpayPaymentId,
+            supportEmail: settings.supportEmail,
+          }) + manageLine,
         force: true,
       },
     );

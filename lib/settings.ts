@@ -1,4 +1,4 @@
-import { DEFAULT_PAYMENT_SETTINGS } from "./payments";
+import { DEFAULT_CASHFREE_SETTINGS, DEFAULT_PAYMENT_SETTINGS } from "./payments";
 import type { DB, SiteSettings } from "./types";
 
 export const AI_SEARCH_PROMPT =
@@ -163,8 +163,20 @@ export function getSiteSettings(db: DB): SiteSettings {
       blockedIps: saved.security?.blockedIps ?? [],
       badWords: saved.security?.badWords ?? [],
     },
-    appearance: { ...DEFAULT_SITE_SETTINGS.appearance, ...(saved.appearance ?? {}) },
-    payments: { ...DEFAULT_PAYMENT_SETTINGS, ...(saved.payments ?? {}) },
+    appearance: {
+      ...DEFAULT_SITE_SETTINGS.appearance,
+      ...(saved.appearance ?? {}),
+      // Site prices are locked to US dollars. Older documents may still carry
+      // INR; reading them as dollars keeps every page on the converted format.
+      currency: "USD",
+    },
+    payments: {
+      ...DEFAULT_PAYMENT_SETTINGS,
+      ...(saved.payments ?? {}),
+      // Nested so a stored document written before Cashfree existed still gets
+      // every new switch instead of an undefined object.
+      cashfree: { ...DEFAULT_CASHFREE_SETTINGS, ...(saved.payments?.cashfree ?? {}) },
+    },
     community: { ...DEFAULT_SITE_SETTINGS.community, ...(saved.community ?? {}) },
     quizQuestions: DEFAULT_SITE_SETTINGS.quizQuestions.map(
       (q) => saved.quizQuestions?.find((saved) => saved.id === q.id) ?? q,

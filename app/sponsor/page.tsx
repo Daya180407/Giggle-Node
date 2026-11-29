@@ -2,9 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import SponsorRequestForm from "@/components/SponsorRequestForm";
 import { getCategories } from "@/lib/categories";
+import { chatAdCpm } from "@/lib/ads";
+import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
 import { onlinePaymentsEnabled } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
-import { money, SPONSOR_SLOTS, sponsorCategoryPrice, sponsorPrices } from "@/lib/sponsors";
+import {
+  money,
+  SPONSOR_SLOTS,
+  sponsorCategoryPrice,
+  sponsorPrices,
+  sponsorSlotAvailabilityMap,
+} from "@/lib/sponsors";
 import { allApps } from "@/lib/software";
 import { readDb } from "@/lib/store";
 
@@ -22,7 +30,10 @@ export default async function SponsorPage() {
   const settings = getSiteSettings(db);
   const online = onlinePaymentsEnabled(settings.payments);
   const currency = settings.appearance.currency;
+  const rate = inrPerUsd(settings.appearance);
   const prices = sponsorPrices(db);
+  const availability = sponsorSlotAvailabilityMap(db);
+  const cpm = chatAdCpm(db);
   const categories = getCategories(db);
   // Every category has its own top-3 price (fallback: the shared top-3 price).
   const categoryPrices = Object.fromEntries(categories.map((category) => [category.slug, sponsorCategoryPrice(db, category.slug)]));
@@ -45,9 +56,9 @@ export default async function SponsorPage() {
         <span className="chip chip-brand mx-auto">💼 Advertise</span>
         <h1 className="display mt-3 text-3xl text-ink sm:text-4xl">Sponsor GiggleNode</h1>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-          Get your AI tool, app or software in front of people who are actively comparing tools. Choose the exact list
-          and position — your row is always labelled <strong>Sponsored</strong> and keeps its real rank, so the
-          leaderboard stays honest.
+          Get your AI tool, app or software in front of people who are actively comparing tools. Set up everything
+          yourself — the product, the exact position, the creative and the dates. Your card is always labelled{" "}
+          <strong>Sponsored</strong> and keeps its real rank, so the leaderboard stays honest.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2 text-[11px]">
           <span className="chip bg-emerald-50 text-emerald-700">Always labelled</span>
@@ -64,7 +75,9 @@ export default async function SponsorPage() {
             <p className="eyebrow">Price list</p>
             <h2 className="display mt-1 text-xl text-ink sm:text-2xl">Where you can appear</h2>
           </div>
-          <span className="text-[11px] text-muted">Prices are for 30 days · set by the GiggleNode team</span>
+          <span className="text-[11px] text-muted">
+            30 days · shown in USD at {exchangeRateLabel(rate)}
+          </span>
         </div>
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           {SPONSOR_SLOTS.map((slot) => (
@@ -77,7 +90,7 @@ export default async function SponsorPage() {
               </p>
               <p className="mt-1 text-sm font-bold text-ink">{slot.short}</p>
               <p className="mt-2 text-xl font-extrabold text-ink">
-                {money(prices[slot.key], currency)}
+                {money(prices[slot.key], currency, rate)}
                 <span className="ml-1 text-[10px] font-normal text-muted">/ 30 days</span>
               </p>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">{slot.blurb}</p>
@@ -100,13 +113,15 @@ export default async function SponsorPage() {
                   {category.emoji} {category.name}
                 </p>
                 <p className="mt-0.5 text-sm font-extrabold text-ink">
-                  {money(categoryPrices[category.slug] ?? prices.top3, currency)}
+                  {money(categoryPrices[category.slug] ?? prices.top3, currency, rate)}
                 </p>
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[10.5px] text-muted">
-            A category podium books the extra card right after that category&apos;s champion.
+          <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+            A category podium books the extra card right after that category&apos;s champion. Prices are set in rupees
+            and converted to dollars at {exchangeRateLabel(rate)}; Razorpay charges in INR and your bank converts at
+            its own live rate at checkout.
           </p>
         </div>
       </section>
@@ -115,20 +130,20 @@ export default async function SponsorPage() {
         {[
           {
             step: "01",
-            title: "Pick a list and position",
-            body: "AI tools appear in the AI leaderboards, apps and software in their own lists. Prices drop as you go further down the list.",
+            title: "Pick the tool and position",
+            body: "Booked positions show their end date and cannot be bought twice. Free positions can be booked for today or a future start date.",
           },
           {
             step: "02",
-            title: "We confirm and invoice",
+            title: online ? "Pay online — it goes live" : "Pay, then admin approval",
             body: online
-              ? "We check availability, then you pay on the secure checkout — UPI from India, card or netbanking from anywhere."
-              : "Our team checks availability for that slot, then sends the invoice. Payment is a manual transfer — UPI or bank.",
+              ? "Pay on the secure checkout — UPI from India, card or netbanking from anywhere. Razorpay confirms the money and the campaign starts automatically."
+              : "Manual transfer is on: pay by UPI or bank, and an admin approves the booking once the money is confirmed.",
           },
           {
             step: "03",
-            title: "Your row goes live",
-            body: "The moment the payment is confirmed the row is booked and a payment slip is emailed to you. It carries a Sponsored tag.",
+            title: "Change or track it yourself",
+            body: "Every booking gets a private manage link: correct a wrong tool or position and see views, clicks, CTR and delivery pace in one place.",
           },
         ].map((item) => (
           <div key={item.step} className="card p-4">
@@ -148,6 +163,10 @@ export default async function SponsorPage() {
             prices={prices}
             categoryPrices={categoryPrices}
             currency={currency}
+            rate={rate}
+            chatCpm={cpm}
+            availability={availability}
+            online={online}
           />
         </div>
 
@@ -160,6 +179,8 @@ export default async function SponsorPage() {
               <li>• Paid placement never changes a rating, a score or the ranking formula.</li>
               <li>• AI tools can only appear in AI lists; apps and software only in app lists.</li>
               <li>• Sponsored rows skip filtered or searched views, so visitors never see an unrelated paid card.</li>
+              <li>• One advertiser per position at a time. A booked slot shows its end date, so the live site never hides an existing customer.</li>
+              <li>• Online payment books automatically; a manual transfer needs one admin approval after the money arrives.</li>
             </ul>
           </section>
           <section className="card p-4">
@@ -184,7 +205,8 @@ export default async function SponsorPage() {
               <a href={`mailto:${settings.supportEmail}`} className="font-semibold text-brand hover:underline">
                 {settings.supportEmail}
               </a>{" "}
-              with the list, position and dates you want. We reply with availability and the invoice.
+              with the campaign you want. For a manual transfer we confirm the money and approve the booking; online
+              payment needs no approval.
             </p>
           </section>
         </aside>

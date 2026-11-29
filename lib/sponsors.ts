@@ -1,3 +1,5 @@
+import { getCategories } from "./categories";
+import { DEFAULT_INR_PER_USD, formatConvertedMoney } from "./currency";
 import type { Ai, DB, SponsorPlacement, SponsorSlotKey } from "./types";
 
 /**
@@ -181,10 +183,153 @@ export function sponsorEnded(until?: string | null, now = Date.now()): boolean {
   return Number.isFinite(end) ? end < now : false;
 }
 
-/** A placement is live while it is active and its booking has not expired. */
+const DAY_MS = 86_400_000;
+
+/** Today as YYYY-MM-DD in the same format the booking fields use. */
+export function sponsorToday(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+/** First day a placement may render; legacy rows start on their creation day. */
+export function placementStartDate(placement: Pick<SponsorPlacement, "startsAt" | "createdAt">): string {
+  if (placement.startsAt && /^\d{4}-\d{2}-\d{2}$/.test(placement.startsAt)) return placement.startsAt;
+  const created = new Date(placement.createdAt);
+  return Number.isFinite(created.getTime()) ? created.toISOString().slice(0, 10) : sponsorToday();
+}
+
+/** Last day of a booking that starts on `start` and runs for `days` days. */
+export function bookingEndDate(start: string, days: number): string {
+  const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : sponsorToday();
+  const safeDays = Math.max(1, Math.min(3650, Math.round(Number(days) || 30)));
+  return new Date(new Date(`${safeStart}T00:00:00`).getTime() + safeDays * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** True while a placement is booked to start on a future day. */
+export function placementScheduled(placement: Pick<SponsorPlacement, "startsAt">, now = Date.now()): boolean {
+  if (!placement.startsAt) return false;
+  const start = new Date(`${placement.startsAt}T00:00:00`).getTime();
+  return Number.isFinite(start) ? start > now : false;
+}
+
+/** A placement is live while it is active, started and not expired. */
 export function isPlacementLive(placement: SponsorPlacement, now = Date.now()): boolean {
   if (!placement.active) return false;
+  if (placementScheduled(placement, now)) return false;
   return !sponsorEnded(placement.until, now);
+}
+
+/**
+ * Bookings that overlap a requested window on the exact same list and slot.
+ * A slot is exclusive: one advertiser at a time, so the public form can honestly
+ * say "booked until" and offer the next free position instead of selling twice.
+ */
+export function slotConflicts(
+  db: DB,
+  targetType: SponsorPlacement["targetType"],
+  listKey: string,
+  slot: SponsorSlotKey,
+  startDate: string,
+  days: number,
+  excludeId?: string | null,
+): SponsorPlacement[] {
+  const start = new Date(`${startDate}T00:00:00`).getTime();
+  if (!Number.isFinite(start)) return [];
+  const end = start + Math.max(1, Math.round(Number(days) || 30)) * DAY_MS - 1;
+  return (db.sponsorPlacements ?? []).filter((placement) => {
+    if (!placement.active) return false;
+    if (placement.targetType !== targetType || placement.listKey !== listKey || placement.slot !== slot) return false;
+    if (excludeId && placement.id === excludeId) return false;
+    const pStart = new Date(`${placementStartDate(placement)}T00:00:00`).getTime();
+    const pEnd = placement.until ? new Date(`${placement.until}T23:59:59`).getTime() : Infinity;
+    return pStart <= end && pEnd >= start;
+  });
+}
+
+export type SlotAvailability = {
+  key: SponsorSlotKey;
+  short: string;
+  position: number;
+  price: number;
+  booked: boolean;
+  /** last blocked day; null means open-ended when booked */
+  bookedUntil: string | null;
+  bookedBy: string | null;
+};
+
+/** Availability + price for every slot of one list. */
+export function slotAvailability(
+  db: DB,
+  targetType: SponsorPlacement["targetType"],
+  listKey: string,
+  startDate = sponsorToday(),
+  days = 30,
+  excludeId?: string | null,
+): SlotAvailability[] {
+  return sponsorSlotsFor(targetType, listKey).map((slot) => {
+    const conflicts = slotConflicts(db, targetType, listKey, slot.key, startDate, days, excludeId);
+    const ends = conflicts.map((row) => row.until).filter((value): value is string => Boolean(value)).sort();
+    const openEnded = conflicts.some((row) => !row.until);
+    return {
+      key: slot.key,
+      short: slot.short,
+      position: slot.position,
+      price: sponsorQuote(db, slot.key, listKey),
+      booked: conflicts.length > 0,
+      bookedUntil: openEnded ? null : ends.length ? ends[ends.length - 1] : null,
+      bookedBy: conflicts[0]?.targetName ?? null,
+    };
+  });
+}
+
+/** First unbooked slot in a list, preferring the one the advertiser picked. */
+export function firstFreeSlot(
+  db: DB,
+  targetType: SponsorPlacement["targetType"],
+  listKey: string,
+  startDate = sponsorToday(),
+  days = 30,
+  preferred?: SponsorSlotKey,
+  excludeId?: string | null,
+): SponsorSlotKey | null {
+  const rows = slotAvailability(db, targetType, listKey, startDate, days, excludeId);
+  const start = Math.max(0, rows.findIndex((row) => row.key === preferred));
+  // Suggest the next position further down the same list, not a premium podium
+  // that happens to come earlier in the array.
+  const ordered = [...rows.slice(start), ...rows.slice(0, start)];
+  return ordered.find((row) => !row.booked)?.key ?? null;
+}
+
+/**
+ * Flat availability map for the public form. Keys are `listKey:slotKey` so the
+ * client can mark every booked position while the advertiser switches lists.
+ */
+export type SlotAvailabilityMap = Record<string, { booked: boolean; until: string | null; by: string | null }>;
+
+export function sponsorSlotAvailabilityMap(
+  db: DB,
+  startDate = sponsorToday(),
+  days = 30,
+  excludeId?: string | null,
+): SlotAvailabilityMap {
+  const map: SlotAvailabilityMap = {};
+  const lists: { targetType: SponsorPlacement["targetType"]; listKey: string }[] = [
+    { targetType: "ai", listKey: "all" },
+    { targetType: "ai", listKey: "trending" },
+    ...getCategories(db).map((category) => ({ targetType: "ai" as const, listKey: category.slug })),
+    { targetType: "app", listKey: "mobile" },
+    { targetType: "app", listKey: "desktop" },
+  ];
+  for (const list of lists) {
+    for (const row of slotAvailability(db, list.targetType, list.listKey, startDate, days, excludeId)) {
+      map[`${list.listKey}:${row.key}`] = { booked: row.booked, until: row.bookedUntil, by: row.bookedBy };
+    }
+  }
+  return map;
+}
+
+/** The advertiser's private manage / analytics page. */
+export function sponsorManagePath(token: string): string {
+  return `/sponsor/manage/${token}`;
 }
 
 /**
@@ -218,11 +363,12 @@ export function top3PlacementFor(db: DB, categorySlug: string, now = Date.now())
   );
 }
 
-export function money(amount: number, currency = "INR"): string {
-  const value = Math.max(0, Math.round(amount));
-  return currency === "USD"
-    ? `$${value.toLocaleString("en-US")}`
-    : `₹${value.toLocaleString("en-IN")}`;
+/**
+ * Sponsor money is always saved in rupees. A dollar label is a converted
+ * estimate at the saved exchange rate, never a 1:1 rename of the rupee number.
+ */
+export function money(amountInr: number, currency = "INR", rate = DEFAULT_INR_PER_USD): string {
+  return formatConvertedMoney(amountInr, currency, rate);
 }
 
 export const APP_LIST_KEYS = [
@@ -285,7 +431,11 @@ export type SponsorRevenue = {
 export function sponsorRevenue(db: DB, now = new Date()): SponsorRevenue {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   const placements = db.sponsorPlacements ?? [];
-  const pending = (db.sponsorRequests ?? []).filter((request) => request.status === "pending");
+  // Chat bookings are view-budgeted and live on their own dashboard, so the
+  // placement revenue table only counts list requests.
+  const pending = (db.sponsorRequests ?? []).filter(
+    (request) => request.status === "pending" && (request.kind ?? "placement") === "placement",
+  );
   const amountOf = (value: unknown) => {
     const amount = Number(value);
     return Number.isFinite(amount) && amount > 0 ? amount : 0;

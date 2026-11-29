@@ -66,7 +66,7 @@ export default async function CommunityIndexPage() {
   const kinds = allowedCommunityKinds(community);
   const latest = lastMessages(db);
 
-  const pinned = universalRoom();
+  const pinned = universalRoom(db);
   const pinnedStats = summary.get(pinned.key) ?? { count: 0, lastAt: null };
   const pinnedLatest = latest.get(pinned.key);
 
@@ -85,30 +85,34 @@ export default async function CommunityIndexPage() {
     .filter((stat) => !defaultRoomOverride(db, stat.ai.id).hidden)
     .map((stat) => {
       const key = roomSummaryKey(stat.ai.id, null);
+      const override = defaultRoomOverride(db, stat.ai.id);
       return {
         stat,
+        title: override.title?.trim() || `${stat.ai.name} community`,
         stats: summary.get(key) ?? { count: 0, lastAt: null },
         last: latest.get(key),
       };
     });
 
+  const pinnedRow: ChatRow = {
+    key: pinned.key,
+    href: `/community/${UNIVERSAL_ROOM_SLUG}`,
+    title: pinned.title,
+    subtitle: pinnedLatest
+      ? messagePreview(pinnedLatest).slice(0, 90)
+      : pinned.description,
+    members: memberCounts.get(pinned.key) ?? 0,
+    count: pinnedStats.count,
+    lastAt: pinnedStats.lastAt,
+    avatar: (
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-400 text-xl text-white shadow-sm">
+        🌍
+      </span>
+    ),
+  };
+
   const allRows: ChatRow[] = [
-    {
-      key: pinned.key,
-      href: `/community/${UNIVERSAL_ROOM_SLUG}`,
-      title: "Everyone community",
-      subtitle: pinnedLatest
-        ? messagePreview(pinnedLatest).slice(0, 90)
-        : "Open chat about any AI tool — its own room, separate from every AI room.",
-      members: memberCounts.get(pinned.key) ?? 0,
-      count: pinnedStats.count,
-      lastAt: pinnedStats.lastAt,
-      avatar: (
-        <span className="grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-400 text-xl text-white shadow-sm">
-          🌍
-        </span>
-      ),
-    },
+    ...(pinned.hidden ? [] : [pinnedRow]),
     ...customRooms.map(({ room, ai, stats, last }) => {
       const key = roomSummaryKey(room.aiId, room.id);
       return {
@@ -125,12 +129,12 @@ export default async function CommunityIndexPage() {
         topic: true,
       };
     }),
-    ...aiRooms.map(({ stat, stats, last }) => {
+    ...aiRooms.map(({ stat, title, stats, last }) => {
       const key = roomSummaryKey(stat.ai.id, null);
       return {
         key: stat.ai.id,
         href: `/community/${stat.ai.slug}`,
-        title: `${stat.ai.name} community`,
+        title,
         subtitle: last ? messagePreview(last).slice(0, 90) : `${categoryName(stat.ai.category)} · be the first to post`,
         members: memberCounts.get(key) ?? 0,
         count: stats.count,

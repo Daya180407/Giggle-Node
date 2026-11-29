@@ -107,17 +107,19 @@ export function defaultRoomFor(db: DB, ai: Ai): RoomRef {
   };
 }
 
-export function universalRoom(): RoomRef {
+export function universalRoom(db?: DB): RoomRef {
+  const override = db ? defaultRoomOverride(db, UNIVERSAL_AI_ID) : {};
   return {
     key: roomSummaryKey(UNIVERSAL_AI_ID, UNIVERSAL_ROOM_ID),
     aiId: UNIVERSAL_AI_ID,
     slug: UNIVERSAL_ROOM_SLUG,
-    title: "Everyone community",
+    title: override.title?.trim() || "Everyone community",
     description:
+      override.description?.trim() ||
       "An open room to talk about any AI tool — ask questions, compare tools and help each other. This room keeps its own conversation.",
     roomId: UNIVERSAL_ROOM_ID,
     scope: "universal",
-    hidden: false,
+    hidden: Boolean(override.hidden),
     createdAt: null,
   };
 }
@@ -131,7 +133,10 @@ export function communityRoomsFor(db: DB, aiId?: string): CommunityRoom[] {
  * otherwise the slug is treated as an AI slug (the default room).
  */
 export function findCommunityRoom(db: DB, slug: string): { ai: Ai | null; room: RoomRef } | null {
-  if (slug === UNIVERSAL_ROOM_SLUG) return { ai: null, room: universalRoom() };
+  if (slug === UNIVERSAL_ROOM_SLUG) {
+    const room = universalRoom(db);
+    return room.hidden ? null : { ai: null, room };
+  }
   const custom = (db.communityRooms ?? []).find((row) => row.slug === slug && !row.hidden);
   if (custom) {
     const ai = db.ai.find((row) => row.id === custom.aiId && !row.hidden);

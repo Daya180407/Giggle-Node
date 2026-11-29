@@ -5,6 +5,7 @@ import {
   amountInMinorUnits,
   canRetryPayment,
   countryFromHeaders,
+  DEFAULT_CASHFREE_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   formatPaymentMoney,
   maskSecret,
@@ -17,19 +18,28 @@ import {
   paymentSlipBody,
   paymentTotals,
   publicPaymentConfig,
+  cashfreeEnabled,
   razorpayConfigured,
   razorpaySignaturePayload,
+  refundQuoteForChat,
+  refundQuoteForPlacement,
   upiAllowed,
   verifyRazorpaySignature,
   verifyWebhookSignature,
 } from "../lib/payments";
 import { getSiteSettings } from "../lib/settings";
 import { money, sponsorCategoryPrice, sponsorQuote } from "../lib/sponsors";
-import type { DB, Payment, PaymentSettings } from "../lib/types";
+import type { CashfreeSettings, DB, Payment, PaymentSettings } from "../lib/types";
 
 function settings(patch: Partial<PaymentSettings> = {}): PaymentSettings {
   return { ...DEFAULT_PAYMENT_SETTINGS, ...patch };
 }
+
+function cashfree(patch: Partial<CashfreeSettings> = {}): CashfreeSettings {
+  return { ...DEFAULT_CASHFREE_SETTINGS, ...patch };
+}
+
+const cashfreeKeys = { appId: "cf_app_123", secretKey: "cf_secret" };
 
 function payment(patch: Partial<Payment>): Payment {
   return {
@@ -123,11 +133,32 @@ test("online checkout stays off until enabled with keys", () => {
 
 test("payment modes follow the admin switches", () => {
   const keys = { razorpayKeyId: "rzp_test_abc", razorpayKeySecret: "s" };
-  assert.deepEqual(paymentModes(settings()), ["manual"]);
-  assert.deepEqual(paymentModes(settings({ razorpayEnabled: true })), ["manual"]);
-  assert.deepEqual(paymentModes(settings({ razorpayEnabled: true, ...keys })), ["razorpay", "manual"]);
-  assert.deepEqual(paymentModes(settings({ manualEnabled: false, razorpayEnabled: true, ...keys })), ["razorpay"]);
-  assert.deepEqual(paymentModes(settings({ manualEnabled: false })), []);
+  // Manual transfers are no longer offered, so an unconfigured site has no mode.
+  assert.deepEqual(paymentModes(settings()), []);
+  assert.deepEqual(paymentModes(settings({ razorpayEnabled: true })), []);
+  assert.deepEqual(paymentModes(settings({ razorpayEnabled: true, ...keys })), ["razorpay"]);
+  assert.deepEqual(
+    paymentModes(settings({ cashfree: cashfree({ enabled: true, ...cashfreeKeys }) })),
+    ["cashfree"],
+  );
+  assert.deepEqual(
+    paymentModes(settings({ razorpayEnabled: true, ...keys, cashfree: cashfree({ enabled: true, ...cashfreeKeys }) })),
+    ["razorpay", "cashfree"],
+  );
+  // Both configured but Cashfree disabled: only Razorpay is offered.
+  assert.deepEqual(paymentModes(settings({ razorpayEnabled: true, ...keys })), ["razorpay"]);
+  // The legacy manual mode still appears when an old document turns it on.
+  assert.deepEqual(paymentModes(settings({ manualEnabled: true })), ["manual"]);
+});
+
+test("Cashfree needs both credentials before it can be offered", () => {
+  assert.equal(cashfreeEnabled(settings({ cashfree: cashfree({ enabled: true }) })), false);
+  assert.equal(cashfreeEnabled(settings({ cashfree: cashfree({ enabled: true, appId: "a" }) })), false);
+  assert.equal(
+    cashfreeEnabled(settings({ cashfree: cashfree({ enabled: true, ...cashfreeKeys }) })),
+    true,
+  );
+  assert.equal(cashfreeEnabled(settings()), false);
 });
 
 test("public payment config never leaks a secret", () => {
@@ -268,11 +299,15 @@ test("revenue totals count only paid orders", () => {
 
 /* ------------------------- settings + sponsor quote ------------------------- */
 
-test("site settings default to the manual flow and add payment fields", () => {
+test("site settings default to online gateways and add the Cashfree block", () => {
   const oldDb = { settings: { siteName: "GiggleNode" } } as unknown as DB;
   const merged = getSiteSettings(oldDb);
-  assert.equal(merged.payments.manualEnabled, true);
+  assert.equal(merged.payments.manualEnabled, false);
   assert.equal(merged.payments.razorpayEnabled, false);
+  assert.equal(merged.payments.cashfree.enabled, false);
+  assert.equal(merged.payments.cashfree.mode, "sandbox");
+  assert.equal(merged.payments.cashfree.upi, true);
+  assert.equal(merged.payments.cashfree.refundMode, "approval");
   assert.equal(merged.payments.upiIndiaOnly, true);
   assert.equal(merged.payments.autoBookPaid, true);
   assert.equal(merged.payments.currency, "INR");
@@ -293,6 +328,59 @@ test("saved payment settings merge over new defaults", () => {
   assert.equal(merged.payments.upiIndiaOnly, true);
   assert.equal(merged.payments.manualNote.length > 0, true);
   assert.equal(merged.payments.razorpayWebhookSecret, "");
+});
+
+test("a stored document without a Cashfree block still gets every switch", () => {
+  const db = {
+    settings: { siteName: "GiggleNode", payments: { razorpayEnabled: true, razorpayKeyId: "rzp_live_x", razorpayKeySecret: "y" } },
+  } as unknown as DB;
+  const merged = getSiteSettings(db);
+  assert.equal(merged.payments.razorpayEnabled, true);
+  assert.equal(merged.payments.cashfree.appId, "");
+  assert.equal(merged.payments.cashfree.autoCapture, true);
+  assert.equal(merged.payments.cashfree.orderExpiryMinutes, 45);
+});
+
+/* --------------------------- refund arithmetic --------------------------- */
+
+test("a chat refund keeps only the delivered share of the money", () => {
+  const partial = refundQuoteForChat({ amount: 2000, viewsPurchased: 10000, viewsServed: 3200 });
+  assert.equal(partial.basis, "views");
+  assert.equal(partial.deliveredUnits, 3200);
+  assert.equal(partial.deliveredValue, 640);
+  assert.equal(partial.refundAmount, 1360);
+
+  const delivered = refundQuoteForChat({ amount: 2000, viewsPurchased: 10000, viewsServed: 10000 });
+  assert.equal(delivered.refundAmount, 0);
+
+  // Over-delivery never turns into a negative refund.
+  const over = refundQuoteForChat({ amount: 2000, viewsPurchased: 10000, viewsServed: 12000 });
+  assert.equal(over.deliveredUnits, 10000);
+  assert.equal(over.refundAmount, 0);
+
+  // Cancelled before the first impression: everything comes back.
+  const untouched = refundQuoteForChat({ amount: 2000, viewsPurchased: 10000, viewsServed: 0 });
+  assert.equal(untouched.refundAmount, 2000);
+});
+
+test("a placement refund counts whole days, including today", () => {
+  const now = new Date("2026-11-29T10:00:00Z");
+  const quote = refundQuoteForPlacement({ amount: 1500, days: 7, startsAt: "2026-11-26" }, now);
+  // 26, 27, 28 and 29 are all charged, so three days remain.
+  assert.equal(quote.deliveredUnits, 4);
+  assert.equal(quote.deliveredValue, 857.14);
+  assert.equal(quote.refundAmount, 642.86);
+  assert.equal(quote.basis, "days");
+
+  // Not started yet: full refund.
+  const future = refundQuoteForPlacement({ amount: 1500, days: 7, startsAt: "2026-12-05" }, now);
+  assert.equal(future.deliveredUnits, 0);
+  assert.equal(future.refundAmount, 1500);
+
+  // Every booked day already ran: nothing to return.
+  const finished = refundQuoteForPlacement({ amount: 1500, days: 7, startsAt: "2026-11-01" }, now);
+  assert.equal(finished.deliveredUnits, 7);
+  assert.equal(finished.refundAmount, 0);
 });
 
 test("category top-3 quotes fall back to the shared slot price", () => {

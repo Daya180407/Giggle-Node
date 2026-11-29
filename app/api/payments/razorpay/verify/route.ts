@@ -78,6 +78,7 @@ export async function POST(request: Request) {
   const result = await completePayment(paymentId, {
     method: paymentMethodFromRazorpay(gateway.method) ?? "card",
     gatewayPaymentId,
+    gateway: "razorpay",
   });
   if (!result.ok) return NextResponse.json({ ok: false, error: result.error ?? "verify" }, { status: 500 });
 

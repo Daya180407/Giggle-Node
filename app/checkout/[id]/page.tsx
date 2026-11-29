@@ -2,9 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import CheckoutPay from "@/components/CheckoutPay";
+import { exchangeRateLabel, formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { requestCountry } from "@/lib/payment-flow";
 import { paymentModes, publicPaymentConfig, upiAllowed } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
+import { sponsorManagePath } from "@/lib/sponsors";
 import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +32,14 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
   if (payment.status === "paid") redirect(`/payment/success?id=${encodeURIComponent(payment.id)}`);
 
   const settings = getSiteSettings(db);
+  const rate = inrPerUsd(settings.appearance);
   const config = publicPaymentConfig(settings.payments);
   const modes = paymentModes(settings.payments);
   const country = await requestCountry();
   const upiAvailable = upiAllowed(country || payment.customerCountry, config.upiIndiaOnly);
   const request = (db.sponsorRequests ?? []).find((row) => row.id === payment.sponsorRequestId);
+  const manageHref = request?.manageToken ? sponsorManagePath(request.manageToken) : null;
+  const isChat = request?.kind === "chat";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
@@ -49,8 +54,20 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
         <span className="eyebrow">Checkout</span>
         <h1 className="display mt-1 text-2xl text-ink">Complete your booking</h1>
         <p className="mt-1 text-sm leading-relaxed text-muted">
-          {request ? `${request.company} · 30-day sponsored placement` : "Sponsored placement"} on {settings.siteName}.
+          {request
+            ? `${request.company} · ${isChat ? `${(request.viewsPurchased ?? 0).toLocaleString("en-IN")} chat views` : "30-day sponsored placement"}`
+            : "Sponsored placement"}{" "}
+          on {settings.siteName}.
         </p>
+        {manageHref ? (
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            Picked the wrong tool or position?{" "}
+            <Link href={manageHref} className="font-semibold text-brand hover:underline">
+              Change it from your manage page
+            </Link>{" "}
+            before it goes live.
+          </p>
+        ) : null}
 
         <dl className="mt-4 divide-y divide-line rounded-2xl border border-line bg-slate-50/60 px-4">
           <div className="flex items-start justify-between gap-3 py-2.5">
@@ -74,7 +91,15 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
           </div>
         </dl>
 
-        {modes.length ? (
+        {payment.currency === "INR" && settings.appearance.currency === "USD" ? (
+          <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+            About {formatConvertedMoney(payment.amount, "USD", rate, true)} at {exchangeRateLabel(rate)}. Razorpay
+            collects rupees from this order and your card issuer converts to your own currency at its live rate, so the
+            final statement amount can differ slightly.
+          </p>
+        ) : null}
+
+        {modes.some((mode) => mode !== "manual") ? (
           <CheckoutPay
             payment={{
               id: payment.id,
@@ -85,24 +110,30 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
               customerName: payment.customerName,
               customerEmail: payment.customerEmail,
             }}
-            config={config}
+            config={{
+              online: config.online,
+              keyId: config.keyId,
+              cashfree: config.cashfree,
+              upiIndiaOnly: config.upiIndiaOnly,
+            }}
             siteName={settings.siteName}
             upiAvailable={upiAvailable}
             country={country}
           />
         ) : (
           <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
-            Online payment is paused and no manual details are set. Please email{" "}
+            Online checkout is paused right now. Please email{" "}
             <a href={`mailto:${settings.supportEmail}`} className="font-semibold underline">
               {settings.supportEmail}
             </a>{" "}
-            and we will send an invoice.
+            with your order reference {payment.reference} and we will reopen it for you.
           </div>
         )}
 
         <p className="mt-4 text-[10.5px] leading-relaxed text-muted">
-          Payments are processed by Razorpay. GiggleNode never sees or stores your card number, CVV or UPI PIN. Every
-          successful payment is confirmed on our server and followed by a payment slip email.
+          Payments are processed by Razorpay or Cashfree. {settings.siteName} never sees or stores your card number,
+          CVV or UPI PIN. Every successful payment is confirmed on our server and followed by a payment slip email. An
+          online payment books the campaign automatically.
         </p>
       </div>
     </div>

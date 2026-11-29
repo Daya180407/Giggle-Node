@@ -2,13 +2,13 @@
 
 import { useActionState, useState } from "react";
 import { submitSponsorRequestAction } from "@/app/actions";
-import { money, SPONSOR_SLOTS, sponsorSlotsFor } from "@/lib/sponsors";
+import { money, sponsorSlotsFor, type SlotAvailabilityMap } from "@/lib/sponsors";
 import type { SponsorSlotKey } from "@/lib/types";
 
 /**
- * Public advertising request. The price is quoted live from the admin-set slot
- * prices, but the server re-reads it before saving the request. Payment is
- * arranged manually with the team.
+ * Public self-serve booking. The company picks the product, the tool, the exact
+ * slot (booked positions are disabled with their end date), the creative and the
+ * dates. The quote is shown live but always re-read server-side on submit.
  */
 export default function SponsorRequestForm({
   ais,
@@ -17,6 +17,10 @@ export default function SponsorRequestForm({
   prices,
   categoryPrices,
   currency,
+  rate,
+  chatCpm,
+  availability,
+  online,
 }: {
   ais: { id: string; name: string; categoryName: string }[];
   apps: { slug: string; name: string; kind: "mobile" | "desktop" }[];
@@ -25,22 +29,38 @@ export default function SponsorRequestForm({
   /** per-category top-3 price; fallback is the shared top3 price */
   categoryPrices: Record<string, number>;
   currency: string;
+  /** rupees per US dollar, used only to show a converted quote */
+  rate: number;
+  /** admin-set chat CPM in rupees */
+  chatCpm: number;
+  /** listKey:slotKey -> live booking state */
+  availability: SlotAvailabilityMap;
+  online: boolean;
 }) {
   const [state, formAction, pending] = useActionState(submitSponsorRequestAction, { ok: false });
+  const [kind, setKind] = useState<"placement" | "chat">("placement");
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [listKey, setListKey] = useState("all");
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
   const [slot, setSlot] = useState<SponsorSlotKey>("list5");
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [views, setViews] = useState(10000);
+  const [dayCap, setDayCap] = useState(0);
+  const [headline, setHeadline] = useState("");
+  const [body, setBody] = useState("");
+  const [cta, setCta] = useState("Try it free");
 
   const appKind = listKey === "desktop" ? "desktop" : "mobile";
   const targets =
     targetType === "ai"
       ? ais.map((ai) => ({ value: `ai:${ai.id}`, label: `${ai.name} · ${ai.categoryName}` }))
       : apps.filter((app) => app.kind === appKind).map((app) => ({ value: `app:${app.slug}`, label: app.name }));
-  // The trending card only exists in the trending grid; app requests start at list5.
   const slotChoices = sponsorSlotsFor(targetType, listKey);
   const selectedSlot = slotChoices.find((row) => row.key === slot) ?? slotChoices[0];
-  // The category podium can carry its own price; everything else uses the slot price.
+  const booked = (key: SponsorSlotKey) => availability[`${listKey}:${key}`]?.booked ?? false;
+  const bookedUntil = (key: SponsorSlotKey) => availability[`${listKey}:${key}`]?.until ?? null;
+  const freeChoices = slotChoices.filter((row) => !booked(row.key));
+  const slotAvailable = !booked(slot);
   const quoteFor = (key: SponsorSlotKey) =>
     key === "top3" && targetType === "ai" && listKey !== "all" && listKey !== "trending"
       ? (categoryPrices[listKey] ?? prices.top3 ?? 0)
@@ -55,15 +75,21 @@ export default function SponsorRequestForm({
       : listKey === "desktop"
         ? "PC software list"
         : "Mobile apps list";
+  const chatEstimate = Math.ceil((Math.max(0, views) / 1000) * Math.max(0, chatCpm));
+
+  function firstFree(nextList: string, choices = sponsorSlotsFor(targetType, nextList)) {
+    return choices.find((row) => !(availability[`${nextList}:${row.key}`]?.booked ?? false))?.key ?? choices[0]?.key ?? "list5";
+  }
 
   function switchType(next: "ai" | "app") {
     setTargetType(next);
     if (next === "ai") {
       setListKey("all");
       setTarget(ais[0] ? `ai:${ais[0].id}` : "");
+      setSlot(firstFree("all", sponsorSlotsFor("ai", "all")));
     } else {
       setListKey("mobile");
-      if (slot === "top3" || slot === "trending") setSlot("list5");
+      if (slot === "top3" || slot === "trending") setSlot(firstFree("mobile", sponsorSlotsFor("app", "mobile")));
       const first = apps.find((app) => app.kind === "mobile");
       setTarget(first ? `app:${first.slug}` : "");
     }
@@ -71,8 +97,8 @@ export default function SponsorRequestForm({
 
   function switchList(next: string) {
     setListKey(next);
-    if (next === "trending") setSlot("trending");
-    else if (slot === "trending") setSlot("list5");
+    const choices = sponsorSlotsFor(targetType, next);
+    if (booked(slot) || !choices.some((row) => row.key === slot)) setSlot(firstFree(next, choices));
     if (targetType === "app") {
       const first = apps.find((app) => app.kind === (next === "desktop" ? "desktop" : "mobile"));
       setTarget(first ? `app:${first.slug}` : "");
@@ -82,17 +108,26 @@ export default function SponsorRequestForm({
   if (state.ok && state.message) {
     return (
       <div className="card border-emerald-200 bg-emerald-50/70 p-5">
-        <h2 className="display text-lg text-emerald-900">Request sent ✓</h2>
+        <h2 className="display text-lg text-emerald-900">Booking saved ✓</h2>
         <p className="mt-2 text-sm leading-relaxed text-emerald-800">{state.message}</p>
-        {state.payUrl ? (
-          <a href={state.payUrl} className="btn btn-primary mt-3 w-full !py-2.5 text-xs sm:w-auto">
-            Open the checkout page →
-          </a>
-        ) : (
-          <p className="mt-2 text-xs text-emerald-700">
-            Nothing was charged automatically — continue on the checkout page, or pay the manual invoice we send you.
+        <div className="mt-3 flex flex-wrap gap-2">
+          {state.payUrl ? (
+            <a href={state.payUrl} className="btn btn-primary !py-2.5 text-xs">
+              Open the checkout page →
+            </a>
+          ) : null}
+          {state.manageUrl ? (
+            <a href={state.manageUrl} className="btn btn-ghost !py-2.5 text-xs">
+              Manage booking &amp; analytics
+            </a>
+          ) : null}
+        </div>
+        {state.manageUrl ? (
+          <p className="mt-3 rounded-lg bg-white/70 px-3 py-2 text-[11px] leading-relaxed text-emerald-800">
+            Save your private manage link. You can change the tool, list or position there — and see views, clicks,
+            CTR and delivery pace. Nothing goes live while a slot is booked.
           </p>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -100,10 +135,11 @@ export default function SponsorRequestForm({
   return (
     <form action={formAction} className="card space-y-4 p-4 sm:p-5">
       <div>
-        <h2 className="display text-lg text-ink">Request a sponsored placement</h2>
+        <h2 className="display text-lg text-ink">Book your sponsored campaign</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Fill this in and continue to the secure checkout — UPI for Indian accounts, cards from anywhere. If online
-          payment is paused, our team emails the invoice for a manual UPI or bank transfer.
+          Set everything yourself — the product, the exact position, the creative and the dates. Online payment goes
+          live automatically when Razorpay confirms it. With a manual transfer an admin approves it after the money
+          arrives.
         </p>
       </div>
 
@@ -112,6 +148,27 @@ export default function SponsorRequestForm({
           {state.error}
         </p>
       ) : null}
+
+      <input type="hidden" name="kind" value={kind} />
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        {[
+          { key: "placement" as const, title: "List placement", note: "A labelled card inside one list, 30 days." },
+          { key: "chat" as const, title: "Community chat", note: "A sponsored card bought by views (CPM)." },
+        ].map((row) => (
+          <button
+            key={row.key}
+            type="button"
+            onClick={() => setKind(row.key)}
+            className={`rounded-xl border px-3 py-2.5 text-left transition ${
+              kind === row.key ? "border-brand bg-brand-soft" : "border-line bg-white hover:border-indigo-200"
+            }`}
+          >
+            <span className="block text-[12.5px] font-bold text-ink">{row.title}</span>
+            <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">{row.note}</span>
+          </button>
+        ))}
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -155,36 +212,53 @@ export default function SponsorRequestForm({
             <option value="app">An app or software</option>
           </select>
         </div>
-        <div>
-          <label className="label" htmlFor="listKey">
-            Where should it appear?
-          </label>
-          <select
-            id="listKey"
-            name="listKey"
-            value={listKey}
-            onChange={(event) => switchList(event.target.value)}
-            className="field"
-          >
-            {targetType === "ai" ? (
-              <>
-                <option value="all">All AI leaderboard</option>
-                <option value="trending">Trending this week (homepage)</option>
-                {categories.map((category) => (
-                  <option key={category.slug} value={category.slug}>
-                    {category.name} AI ranking
-                  </option>
-                ))}
-              </>
-            ) : (
-              <>
-                <option value="mobile">Mobile apps list</option>
-                <option value="desktop">PC software list</option>
-              </>
-            )}
-          </select>
-        </div>
-        <div className="sm:col-span-2">
+        {kind === "placement" ? (
+          <div>
+            <label className="label" htmlFor="listKey">
+              Where should it appear?
+            </label>
+            <select
+              id="listKey"
+              name="listKey"
+              value={listKey}
+              onChange={(event) => switchList(event.target.value)}
+              className="field"
+            >
+              {targetType === "ai" ? (
+                <>
+                  <option value="all">All AI leaderboard</option>
+                  <option value="trending">Trending this week (homepage)</option>
+                  {categories.map((category) => (
+                    <option key={category.slug} value={category.slug}>
+                      {category.name} AI ranking
+                    </option>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <option value="mobile">Mobile apps list</option>
+                  <option value="desktop">PC software list</option>
+                </>
+              )}
+            </select>
+          </div>
+        ) : (
+          <div>
+            <label className="label" htmlFor="startDateChat">
+              Start date
+            </label>
+            <input
+              id="startDateChat"
+              name="startsAt"
+              type="date"
+              value={startDate}
+              min={new Date().toISOString().slice(0, 10)}
+              onChange={(event) => setStartDate(event.target.value)}
+              className="field"
+            />
+          </div>
+        )}
+        <div className={kind === "placement" ? "sm:col-span-2" : ""}>
           <label className="label" htmlFor="target">
             Which listing?
           </label>
@@ -201,70 +275,249 @@ export default function SponsorRequestForm({
               </option>
             ))}
           </select>
+          {targets.length === 0 ? (
+            <p className="mt-1 text-[11px] text-rose-600">No listings of this type yet.</p>
+          ) : null}
         </div>
       </div>
 
-      <div>
-        <span className="label">Choose a position</span>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {slotChoices.map((row) => {
-            const active = row.key === slot;
-            return (
-              <label
-                key={row.key}
-                className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
-                  active ? "border-brand bg-brand-soft" : "border-line bg-white hover:border-indigo-200"
-                }`}
-              >
-                <span className="min-w-0">
-                  <span className="block text-[12.5px] font-bold text-ink">{row.short}</span>
-                  <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">{row.label}</span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-[12px] font-bold text-ink">{money(quoteFor(row.key), currency)}</span>
-                  <span className="text-[9.5px] text-muted">/ 30 days</span>
-                </span>
-                <input
-                  type="radio"
-                  name="slot"
-                  value={row.key}
-                  checked={active}
-                  onChange={() => setSlot(row.key)}
-                  className="sr-only"
-                />
+      {kind === "placement" ? (
+        <div>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <span className="label">Choose a position</span>
+            <span className="mb-1 text-[10.5px] text-muted">
+              {freeChoices.length} of {slotChoices.length} positions free
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {slotChoices.map((row) => {
+              const isBooked = booked(row.key);
+              const active = row.key === slot;
+              return (
+                <label
+                  key={row.key}
+                  className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
+                    isBooked
+                      ? "cursor-not-allowed border-slate-200 bg-slate-100/70 opacity-80"
+                      : active
+                        ? "border-brand bg-brand-soft"
+                        : "border-line bg-white hover:border-indigo-200"
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-[12.5px] font-bold text-ink">{row.short}</span>
+                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">{row.label}</span>
+                    {isBooked ? (
+                      <span className="mt-1 inline-block rounded-md bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800">
+                        Booked {bookedUntil(row.key) ? `till ${bookedUntil(row.key)}` : "· open-ended"}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-[12px] font-bold text-ink">≈ {money(quoteFor(row.key), currency, rate)}</span>
+                    <span className="text-[9.5px] text-muted">/ 30 days</span>
+                  </span>
+                  <input
+                    type="radio"
+                    name="slot"
+                    value={row.key}
+                    checked={active && !isBooked}
+                    disabled={isBooked}
+                    onChange={() => setSlot(row.key)}
+                    className="sr-only"
+                  />
+                </label>
+              );
+            })}
+          </div>
+          {freeChoices.length === 0 ? (
+            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+              Every position in this list is booked. Switch the list or start after the booked dates shown above.
+            </p>
+          ) : null}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="startDate">
+                Start date
               </label>
-            );
-          })}
+              <input
+                id="startDate"
+                name="startsAt"
+                type="date"
+                value={startDate}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={(event) => setStartDate(event.target.value)}
+                className="field"
+              />
+              <p className="mt-1 text-[10.5px] text-muted">Today&apos;s bookings are shown; a future start is re-checked when you save.</p>
+            </div>
+            <div className="rounded-xl border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Booking length</p>
+              <p className="mt-0.5 text-sm font-bold text-ink">30 days</p>
+              <p className="text-[10px] text-muted">The card hides itself automatically on the last day.</p>
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="headline">
+                Headline
+              </label>
+              <input
+                id="headline"
+                name="headline"
+                required
+                minLength={4}
+                maxLength={80}
+                value={headline}
+                onChange={(event) => setHeadline(event.target.value)}
+                className="field"
+                placeholder="Write 10× faster with Acme AI"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="ctaLabel">
+                Button label
+              </label>
+              <input
+                id="ctaLabel"
+                name="ctaLabel"
+                maxLength={24}
+                value={cta}
+                onChange={(event) => setCta(event.target.value)}
+                className="field"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="body">
+                One-line description
+              </label>
+              <input
+                id="body"
+                name="body"
+                required
+                minLength={4}
+                maxLength={160}
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+                className="field"
+                placeholder="Draft, edit and publish in one place. Free plan, no card needed."
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="url">
+                Destination URL (optional — defaults to the listing)
+              </label>
+              <input id="url" name="url" className="field" placeholder="https://acme.com/offer" inputMode="url" />
+            </div>
+            <div>
+              <label className="label" htmlFor="viewsPurchased">
+                Views bought
+              </label>
+              <input
+                id="viewsPurchased"
+                name="viewsPurchased"
+                type="number"
+                min={100}
+                max={5000000}
+                step={100}
+                value={views}
+                onChange={(event) => setViews(Number(event.target.value) || 0)}
+                className="field"
+                required
+              />
+              <p className="mt-1 text-[10.5px] text-muted">The card stops by itself after exactly this many views.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="chatDayCap">
+                Day cap (optional)
+              </label>
+              <input
+                id="chatDayCap"
+                name="days"
+                type="number"
+                min={0}
+                max={3650}
+                value={dayCap}
+                onChange={(event) => setDayCap(Number(event.target.value) || 0)}
+                className="field"
+              />
+              <p className="mt-1 text-[10.5px] text-muted">0 = run until the view budget is delivered.</p>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Your quote</p>
+              <p className="mt-1 text-xl font-extrabold text-ink">{money(chatEstimate, currency, rate)}</p>
+              <p className="text-[10.5px] text-emerald-800">
+                {Math.max(0, views).toLocaleString("en-IN")} views × ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} / 1,000
+                · rupee rate set by the site
+              </p>
+            </div>
+            <div className="rounded-xl border border-line bg-slate-50/70 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Live preview</p>
+              <div className="mt-2 rounded-xl border border-indigo-100 bg-white p-2.5 shadow-sm">
+                <span className="chip bg-amber-50 text-[9px] text-amber-700">Sponsored</span>
+                <p className="mt-1.5 text-[12.5px] font-bold leading-snug text-ink">
+                  {headline || "Your headline appears here"}
+                </p>
+                <p className="text-[11px] leading-relaxed text-slate-600">{body || "A one-line description of the offer."}</p>
+                <span className="mt-1.5 inline-block rounded-lg bg-brand px-2.5 py-1 text-[10px] font-semibold text-white">
+                  {cta || "Learn more"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div>
         <label className="label" htmlFor="message">
-          Anything we should know?
+          {kind === "placement" ? "Campaign goals (required)" : "Anything else? (optional)"}
         </label>
         <textarea
           id="message"
           name="message"
-          required
+          required={kind === "placement"}
+          minLength={kind === "placement" ? 15 : undefined}
           maxLength={1200}
-          rows={4}
+          rows={3}
           className="field"
-          placeholder="Campaign goals, preferred start date, invoice details…"
+          placeholder="Goals, preferred start date, invoice details…"
         />
       </div>
 
       <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
-        <strong>Your quote:</strong> {money(quoteFor(slot), currency)} for 30 days — after #
-        {selectedSlot.position === 1 ? "1 (top-3 card)" : selectedSlot.position} in{" "}
-        <strong>{listLabel}</strong>. The listing keeps its real rank and is labelled Sponsored.
+        {kind === "placement" ? (
+          <>
+            <strong>Your quote:</strong> ≈ {money(slotAvailable ? quoteFor(slot) : 0, currency, rate)} for 30 days — after #
+            {selectedSlot.position === 1 ? "1 (top-3 card)" : selectedSlot.position} in <strong>{listLabel}</strong>.
+            The listing keeps its real rank and is labelled Sponsored.
+          </>
+        ) : (
+          <>
+            <strong>Your quote:</strong> ≈ {money(chatEstimate, currency, rate)} for {Math.max(0, views).toLocaleString("en-IN")} chat
+            views. The card is labelled Sponsored and stops automatically when the views are delivered.
+          </>
+        )}
       </div>
 
-      <button className="btn btn-primary w-full !py-2.5 text-xs sm:w-auto" disabled={pending || !targets.length}>
-        {pending ? "Sending…" : "Send sponsorship request"}
+      <button
+        className="btn btn-primary w-full !py-2.5 text-xs sm:w-auto"
+        disabled={pending || !targets.length || (kind === "placement" && !slotAvailable) || (kind === "chat" && chatCpm <= 0)}
+      >
+        {pending ? "Saving…" : online ? "Save & continue to payment" : "Save booking"}
       </button>
       <p className="text-[10.5px] leading-relaxed text-muted">
-        Sending this request does not charge anything. Placement goes live only after the payment is confirmed and an
-        admin approves it.
+        Dollar prices are converted from the rupee price at ₹{rate.toLocaleString("en-IN")}/$1. Razorpay charges the
+        order in INR; your card issuer converts at its live rate.
+        {online
+          ? " Online payment books the campaign automatically — no admin step."
+          : " Manual transfer is on, so an admin approves the booking once the transfer is confirmed."}{" "}
+        You can change the selected tool or position from your private manage link before it goes live.
       </p>
     </form>
   );

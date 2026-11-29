@@ -4,6 +4,7 @@ import {
   deleteCommunityRoomAction,
   saveCommunityRoomAction,
   saveDefaultCommunityRoomAction,
+  setAllDefaultCommunityRoomsAction,
   toggleCommunityRoomAction,
 } from "@/app/actions";
 import DeleteButton from "@/components/admin/DeleteButton";
@@ -13,6 +14,9 @@ import {
   communityTotals,
   defaultRoomOverride,
   roomSummaryKey,
+  UNIVERSAL_AI_ID,
+  UNIVERSAL_ROOM_ID,
+  UNIVERSAL_ROOM_SLUG,
 } from "@/lib/community-chat";
 import { requireAreaPage } from "@/lib/permissions";
 import { timeAgo } from "@/lib/rank";
@@ -23,10 +27,10 @@ export const dynamic = "force-dynamic";
 export default async function AdminCommunityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; saved?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; saved?: string; error?: string }>;
 }) {
   await requireAreaPage("catalogue");
-  const { q = "", saved, error } = await searchParams;
+  const { q = "", page = "", saved, error } = await searchParams;
   const db = readDb();
   const query = q.trim().toLowerCase();
   const summary = communityRoomSummary(db);
@@ -45,20 +49,53 @@ export default async function AdminCommunityPage({
     .filter((ai) => !ai.hidden)
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  // Every AI has an implicit default room. Show the ones that have messages or
-  // an admin override first, then the rest (filtered by the same search box).
-  const defaultRooms = aiOptions
-    .filter((ai) => {
+  // Every public AI has an implicit default room, plus the shared Everyone room.
+  // Admins can search, page through and control all of them, not just active ones.
+  const communityCount = aiOptions.length + 1;
+  const perPage = 50;
+  const allDefaultCommunities = [
+    {
+      id: UNIVERSAL_AI_ID,
+      slug: UNIVERSAL_ROOM_SLUG,
+      aiName: "Everyone",
+      category: "",
+      universal: true,
+      stats: summary.get(roomSummaryKey(UNIVERSAL_AI_ID, UNIVERSAL_ROOM_ID)) ?? { count: 0, lastAt: null },
+      override: defaultRoomOverride(db, UNIVERSAL_AI_ID),
+    },
+    ...aiOptions.map((ai) => ({
+      id: ai.id,
+      slug: ai.slug,
+      aiName: ai.name,
+      category: ai.category,
+      universal: false,
+      stats: summary.get(roomSummaryKey(ai.id, null)) ?? { count: 0, lastAt: null },
+      override: defaultRoomOverride(db, ai.id),
+    })),
+  ]
+    .filter((row) => {
       if (!query) return true;
-      return `${ai.name} ${ai.slug} ${ai.category}`.toLowerCase().includes(query);
+      return `${row.aiName} ${row.slug} ${row.category} ${row.override.title ?? ""} ${row.override.description ?? ""}${
+        row.universal ? " everyone community" : ""
+      }`
+        .toLowerCase()
+        .includes(query);
     })
-    .map((ai) => ({ ai, stats: summary.get(roomSummaryKey(ai.id, null)) ?? { count: 0, lastAt: null }, override: defaultRoomOverride(db, ai.id) }))
     .sort(
       (a, b) =>
+        Number(b.universal) - Number(a.universal) ||
         Number(Boolean(b.override.hidden || b.override.title || b.stats.count)) -
-          Number(Boolean(a.override.hidden || a.override.title || a.stats.count)) || b.stats.count - a.stats.count,
-    )
-    .slice(0, 40);
+          Number(Boolean(a.override.hidden || a.override.title || a.stats.count)) ||
+        b.stats.count - a.stats.count ||
+        a.aiName.localeCompare(b.aiName),
+    );
+
+  const totalPages = Math.max(1, Math.ceil(allDefaultCommunities.length / perPage));
+  const currentPage = Math.min(Math.max(1, Math.round(Number(page) || 1)), totalPages);
+  const pageStart = (currentPage - 1) * perPage;
+  const defaultRooms = allDefaultCommunities.slice(pageStart, pageStart + perPage);
+  const pageHref = (next: number) =>
+    `/admin/community?${new URLSearchParams({ ...(q ? { q } : {}), page: String(next) }).toString()}`;
 
   return (
     <div className="space-y-4">
@@ -67,8 +104,9 @@ export default async function AdminCommunityPage({
           <p className="eyebrow">Community</p>
           <h2 className="display mt-1 text-2xl text-ink">Community rooms</h2>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-            Every public AI already has a default room. Create extra topic rooms under any AI — for example “Coding
-            help” or “Prompt ideas” — and hide or remove one whenever you need.
+            {communityCount.toLocaleString("en-IN")} default communities — one room for every public AI plus the shared
+            Everyone room. Search or page through the full list, then rename, hide, clear or bulk hide/publish any of
+            them. You can still create extra topic rooms under any AI.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -97,7 +135,17 @@ export default async function AdminCommunityPage({
           Default room messages cleared. The room itself stays open.
         </div>
       ) : null}
-      {saved && saved !== "default" && saved !== "cleared" ? (
+      {saved === "hidden-all" ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
+          All default communities are now hidden from the public.
+        </div>
+      ) : null}
+      {saved === "published-all" ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
+          All default communities are published again.
+        </div>
+      ) : null}
+      {saved && saved !== "default" && saved !== "cleared" && saved !== "hidden-all" && saved !== "published-all" ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
           Room created.{" "}
           <Link href={`/community/${saved}`} className="font-semibold underline">
@@ -118,10 +166,10 @@ export default async function AdminCommunityPage({
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {[
+          { label: "Default communities", value: communityCount.toLocaleString("en-IN") },
           { label: "Topic rooms", value: rooms.length.toLocaleString("en-IN") },
           { label: "Messages", value: totals.messages.toLocaleString("en-IN") },
           { label: "Active rooms", value: totals.rooms.toLocaleString("en-IN") },
-          { label: "AI tools", value: aiOptions.length.toLocaleString("en-IN") },
         ].map((card) => (
           <div key={card.label} className="card p-3">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">{card.label}</p>
@@ -181,23 +229,53 @@ export default async function AdminCommunityPage({
         </form>
       </section>
 
+      <form className="card flex flex-wrap items-center gap-2 p-3" action="/admin/community">
+        <input
+          name="q"
+          defaultValue={q}
+          placeholder={`Search all ${communityCount.toLocaleString("en-IN")} communities by AI, title, slug or description…`}
+          className="field min-w-[240px] flex-1 !py-2 text-xs"
+          aria-label="Search all communities"
+        />
+        <button className="btn btn-primary !py-2 text-xs">Search</button>
+        {q ? (
+          <Link href="/admin/community" className="btn btn-ghost !py-2 text-xs">
+            Reset
+          </Link>
+        ) : null}
+        <span className="ml-auto text-[11px] text-muted">{rooms.length} topic rooms</span>
+      </form>
+
       <section className="card p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold">Default rooms (every AI has one)</h3>
+            <h3 className="text-sm font-bold">Default communities ({communityCount.toLocaleString("en-IN")})</h3>
             <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
-              The automatic room at <code>/community/&lt;ai-slug&gt;</code> is now under your control: rename it, write
-              the welcome line, hide it from the public index or clear its messages. Search above to find any AI.
+              Every public AI room and the shared Everyone room, all under your control. Rename, describe, hide, clear
+              messages or publish any room. Use search above to filter the full list.
             </p>
           </div>
-          <span className="chip bg-slate-100 text-slate-600">{defaultRooms.length} shown</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="chip bg-slate-100 text-slate-600">{defaultRooms.length} on this page</span>
+            <form action={setAllDefaultCommunityRoomsAction}>
+              <input type="hidden" name="state" value="hide" />
+              <button className="btn btn-ghost !px-2 !py-1.5 text-xs">Hide all</button>
+            </form>
+            <form action={setAllDefaultCommunityRoomsAction}>
+              <input type="hidden" name="state" value="publish" />
+              <button className="btn btn-ghost !px-2 !py-1.5 text-xs">Publish all</button>
+            </form>
+          </div>
         </div>
 
         <div className="mt-3 space-y-2">
-          {defaultRooms.map(({ ai, stats, override }) => (
-            <details key={ai.id} className="rounded-xl border border-line p-3">
+          {defaultRooms.map(({ id, slug, aiName, stats, override, universal }) => {
+            const displayTitle = override.title?.trim() || (universal ? "Everyone community" : `${aiName} community`);
+            return (
+            <details key={id} className="rounded-xl border border-line p-3">
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate font-semibold">{ai.name} community</span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{displayTitle}</span>
+                <span className="chip bg-white text-slate-500">{universal ? "Everyone" : aiName}</span>
                 <span className="chip bg-slate-100 text-slate-600">{stats.count} messages</span>
                 {override.hidden ? (
                   <span className="chip bg-amber-50 text-amber-700">Hidden</span>
@@ -210,27 +288,27 @@ export default async function AdminCommunityPage({
 
               <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                 <form action={saveDefaultCommunityRoomAction} className="space-y-2">
-                  <input type="hidden" name="aiId" value={ai.id} />
+                  <input type="hidden" name="aiId" value={id} />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <label className="label !text-[10px]" htmlFor={`room_title_${ai.id}`}>
+                      <label className="label !text-[10px]" htmlFor={`room_title_${id}`}>
                         Room title (empty = default)
                       </label>
                       <input
-                        id={`room_title_${ai.id}`}
+                        id={`room_title_${id}`}
                         name="title"
                         defaultValue={override.title ?? ""}
                         maxLength={60}
-                        placeholder={`${ai.name} community`}
+                        placeholder={universal ? "Everyone community" : `${aiName} community`}
                         className="field !py-1.5 text-xs"
                       />
                     </div>
                     <div>
-                      <label className="label !text-[10px]" htmlFor={`room_desc_${ai.id}`}>
+                      <label className="label !text-[10px]" htmlFor={`room_desc_${id}`}>
                         Welcome line
                       </label>
                       <input
-                        id={`room_desc_${ai.id}`}
+                        id={`room_desc_${id}`}
                         name="description"
                         defaultValue={override.description ?? ""}
                         maxLength={240}
@@ -250,44 +328,53 @@ export default async function AdminCommunityPage({
                       Hide this room from the public
                     </label>
                     <button className="btn btn-primary !py-1 text-xs">Save room</button>
-                    <Link href={`/community/${ai.slug}`} className="btn btn-ghost !py-1 text-xs">
+                    <Link href={`/community/${slug}`} className="btn btn-ghost !py-1 text-xs">
                       Open ↗
                     </Link>
                   </div>
                 </form>
 
                 <form action={clearCommunityRoomMessagesAction}>
-                  <input type="hidden" name="aiId" value={ai.id} />
+                  <input type="hidden" name="aiId" value={id} />
                   <DeleteButton
                     label="Clear messages"
-                    message={`Delete all ${stats.count} messages in ${ai.name} community? The room stays open.`}
+                    message={`Delete all ${stats.count} messages in ${displayTitle}? The room stays open.`}
                   />
                 </form>
               </div>
             </details>
-          ))}
+            );
+          })}
           {defaultRooms.length === 0 ? (
-            <p className="py-3 text-sm text-muted">No default room matches this search.</p>
+            <p className="py-3 text-sm text-muted">No community matches this search.</p>
+          ) : null}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
+          <span>
+            Showing {allDefaultCommunities.length === 0 ? 0 : pageStart + 1}–
+            {Math.min(pageStart + perPage, allDefaultCommunities.length)} of {allDefaultCommunities.length} matching
+            communities
+          </span>
+          {totalPages > 1 ? (
+            <div className="flex items-center gap-2">
+              {currentPage > 1 ? (
+                <Link href={pageHref(currentPage - 1)} className="btn btn-ghost !px-2 !py-1 text-xs">
+                  Previous
+                </Link>
+              ) : null}
+              <span>
+                Page {currentPage} of {totalPages}
+              </span>
+              {currentPage < totalPages ? (
+                <Link href={pageHref(currentPage + 1)} className="btn btn-ghost !px-2 !py-1 text-xs">
+                  Next
+                </Link>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </section>
-
-      <form className="card flex flex-wrap items-center gap-2 p-3" action="/admin/community">
-        <input
-          name="q"
-          defaultValue={q}
-          placeholder="Search rooms by title, slug, description or AI…"
-          className="field min-w-[220px] flex-1 !py-2 text-xs"
-          aria-label="Search community rooms"
-        />
-        <button className="btn btn-primary !py-2 text-xs">Filter</button>
-        {q ? (
-          <Link href="/admin/community" className="btn btn-ghost !py-2 text-xs">
-            Reset
-          </Link>
-        ) : null}
-        <span className="ml-auto text-[11px] text-muted">{rooms.length} rooms</span>
-      </form>
 
       <div className="card divide-y divide-line">
         {rooms.map((room) => {

@@ -42,6 +42,20 @@ export function chatAdBookedValue(ad: Pick<ChatAd, "cpm" | "viewsPurchased">): n
   return chatAdPrice(ad.cpm, Math.max(0, ad.viewsPurchased));
 }
 
+/** Rotation share, clamped to 1–10. Older campaigns default to a single turn. */
+export function chatAdWeight(ad: Pick<ChatAd, "weight">): number {
+  const weight = Number(ad.weight);
+  if (!Number.isFinite(weight)) return 1;
+  return Math.min(10, Math.max(1, Math.round(weight)));
+}
+
+/** True while the admin scheduled the campaign to start on a future day. */
+export function chatAdScheduled(ad: Pick<ChatAd, "startsAt">, now = Date.now()): boolean {
+  if (!ad.startsAt) return false;
+  const start = new Date(`${ad.startsAt}T00:00:00`).getTime();
+  return Number.isFinite(start) ? start > now : false;
+}
+
 /** True when the optional calendar cap is in the past (last day inclusive). */
 export function chatAdEnded(until: string | null | undefined, now = Date.now()): boolean {
   if (!until) return false;
@@ -53,14 +67,16 @@ export function chatAdEnded(until: string | null | undefined, now = Date.now()):
 export function isChatAdLive(ad: ChatAd, now = Date.now()): boolean {
   if (!ad.active) return false;
   if (ad.viewsServed >= ad.viewsPurchased) return false;
+  if (chatAdScheduled(ad, now)) return false;
   return !chatAdEnded(ad.until, now);
 }
 
-export type ChatAdStatus = "Running" | "Paused" | "Finished" | "Expired";
+export type ChatAdStatus = "Running" | "Scheduled" | "Paused" | "Finished" | "Expired";
 
 export function chatAdStatus(ad: ChatAd, now = Date.now()): ChatAdStatus {
   if (ad.viewsServed >= ad.viewsPurchased) return "Finished";
   if (chatAdEnded(ad.until, now)) return "Expired";
+  if (chatAdScheduled(ad, now)) return "Scheduled";
   return ad.active ? "Running" : "Paused";
 }
 
@@ -95,7 +111,13 @@ export function chatAdForSlot(ads: ChatAd[], slotIndex: number): ChatAd | null {
     const shareB = b.viewsPurchased > 0 ? b.viewsServed / b.viewsPurchased : 1;
     return shareA - shareB || +new Date(a.createdAt) - +new Date(b.createdAt);
   });
-  return ordered[Math.abs(slotIndex) % ordered.length] ?? null;
+  // Weighted rotation: a campaign with weight 3 gets three turns in the cycle,
+  // so an admin can push a priority booking without stopping the others.
+  const cycle: ChatAd[] = [];
+  for (const ad of ordered) {
+    for (let i = 0; i < chatAdWeight(ad); i += 1) cycle.push(ad);
+  }
+  return cycle[Math.abs(slotIndex) % cycle.length] ?? null;
 }
 
 /** Logo, colour and name for the promoted listing, read fresh from the catalogue. */
@@ -156,6 +178,8 @@ export function placementReportPath(placement: Pick<SponsorPlacement, "id" | "re
 
 export type ChatAdsSummary = {
   live: number;
+  scheduled: number;
+  lowBalance: number;
   total: number;
   viewsServed: number;
   clicks: number;
@@ -163,6 +187,8 @@ export type ChatAdsSummary = {
   bookedValue: number;
   deliveredValue: number;
   viewsPurchased: number;
+  /** average rupees earned per 1000 delivered views */
+  effectiveCpm: number;
 };
 
 /** Headline numbers for the admin ads dashboard. */
@@ -170,15 +196,126 @@ export function chatAdsSummary(db: DB, now = Date.now()): ChatAdsSummary {
   const ads = db.chatAds ?? [];
   const viewsServed = ads.reduce((sum, ad) => sum + Math.max(0, ad.viewsServed), 0);
   const clicks = ads.reduce((sum, ad) => sum + Math.max(0, ad.clicks), 0);
+  const deliveredValue = ads.reduce((sum, ad) => sum + chatAdDeliveredValue(ad), 0);
   return {
     live: ads.filter((ad) => isChatAdLive(ad, now)).length,
+    scheduled: ads.filter((ad) => chatAdStatus(ad, now) === "Scheduled").length,
+    lowBalance: ads.filter((ad) => isChatAdLive(ad, now) && chatAdProgress(ad) >= 90).length,
     total: ads.length,
     viewsServed,
     clicks,
     ctr: adCtr(viewsServed, clicks),
     bookedValue: ads.reduce((sum, ad) => sum + chatAdBookedValue(ad), 0),
-    deliveredValue: ads.reduce((sum, ad) => sum + chatAdDeliveredValue(ad), 0),
+    deliveredValue,
     viewsPurchased: ads.reduce((sum, ad) => sum + Math.max(0, ad.viewsPurchased), 0),
+    effectiveCpm: viewsServed > 0 ? Math.round((deliveredValue / viewsServed) * 1000) : 0,
+  };
+}
+
+const AD_DAY_MS = 86_400_000;
+
+function daysBetween(fromMs: number, toMs: number): number {
+  return Math.max(0, (toMs - fromMs) / AD_DAY_MS);
+}
+
+function isoDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Delivery analytics for a view-budgeted chat campaign. The site stores totals
+ * rather than per-day rows, so the pace is derived from the campaign start and
+ * the views already served — enough to project the finish date honestly.
+ */
+export type ChatAdAnalytics = {
+  status: ChatAdStatus;
+  progress: number;
+  viewsLeft: number;
+  daysRun: number;
+  viewsPerDay: number;
+  /** projected last delivery day at the current pace; null when nothing has served yet */
+  projectedFinish: string | null;
+  /** days until the optional calendar cap; null when there is no cap */
+  daysLeft: number | null;
+  bookedValue: number;
+  deliveredValue: number;
+  effectiveCpm: number;
+  ctr: number;
+  lowBalance: boolean;
+};
+
+export function chatAdAnalytics(ad: ChatAd, now = Date.now()): ChatAdAnalytics {
+  const created = new Date(ad.createdAt).getTime();
+  const scheduledStart = ad.startsAt ? new Date(`${ad.startsAt}T00:00:00`).getTime() : NaN;
+  const start = Math.min(Number.isFinite(scheduledStart) ? scheduledStart : created, now);
+  const daysRun = ad.viewsServed > 0 ? Math.max(1, Math.round(daysBetween(start, now) * 10) / 10) : 0;
+  const viewsPerDay = daysRun > 0 ? Math.round(ad.viewsServed / daysRun) : 0;
+  const viewsLeft = chatAdViewsLeft(ad);
+  const projectedFinish =
+    viewsPerDay > 0 ? isoDay(now + (viewsLeft / viewsPerDay) * AD_DAY_MS) : null;
+  const end = ad.until ? new Date(`${ad.until}T23:59:59`).getTime() : NaN;
+  const daysLeft = Number.isFinite(end) ? Math.max(0, Math.ceil((end - now) / AD_DAY_MS)) : null;
+  const deliveredValue = chatAdDeliveredValue(ad);
+  return {
+    status: chatAdStatus(ad, now),
+    progress: chatAdProgress(ad),
+    viewsLeft,
+    daysRun,
+    viewsPerDay,
+    projectedFinish,
+    daysLeft,
+    bookedValue: chatAdBookedValue(ad),
+    deliveredValue,
+    effectiveCpm: ad.viewsServed > 0 ? Math.round((deliveredValue / ad.viewsServed) * 1000) : 0,
+    ctr: adCtr(ad.viewsServed, ad.clicks),
+    lowBalance: isChatAdLive(ad, now) && chatAdProgress(ad) >= 90,
+  };
+}
+
+/** Delivery analytics for a day-priced list placement. */
+export type PlacementAnalytics = {
+  status: "Scheduled" | "Running" | "Paused" | "Expired";
+  days: number;
+  daysRun: number;
+  daysLeft: number | null;
+  views: number;
+  clicks: number;
+  ctr: number;
+  viewsPerDay: number;
+  bookedValue: number;
+  /** booking amount earned so far, pro-rated over the booked days */
+  deliveredValue: number;
+  progress: number;
+};
+
+export function placementAnalytics(placement: SponsorPlacement, now = Date.now()): PlacementAnalytics {
+  const created = new Date(placement.createdAt).getTime();
+  const startRaw = placement.startsAt ? new Date(`${placement.startsAt}T00:00:00`).getTime() : created;
+  const start = Math.min(Number.isFinite(startRaw) ? startRaw : created, now);
+  const end = placement.until ? new Date(`${placement.until}T23:59:59`).getTime() : NaN;
+  const days = Math.max(1, Number(placement.days) || (Number.isFinite(end) ? Math.round(daysBetween(start, end)) : 30));
+  const daysRun = Math.min(days, Math.max(0, Math.round(daysBetween(start, now))));
+  const views = placement.views ?? 0;
+  const clicks = placement.clicks ?? 0;
+  const status: PlacementAnalytics["status"] = !placement.active
+    ? "Paused"
+    : placement.startsAt && new Date(`${placement.startsAt}T00:00:00`).getTime() > now
+      ? "Scheduled"
+      : Number.isFinite(end) && end < now
+        ? "Expired"
+        : "Running";
+  return {
+    status,
+    days,
+    daysRun,
+    daysLeft: Number.isFinite(end) ? Math.max(0, Math.ceil((end - now) / AD_DAY_MS)) : null,
+    views,
+    clicks,
+    ctr: adCtr(views, clicks),
+    viewsPerDay: daysRun > 0 ? Math.round(views / daysRun) : 0,
+    bookedValue: placement.amount ?? 0,
+    deliveredValue: Math.round((placement.amount ?? 0) * Math.min(1, daysRun / days)),
+    progress: Math.min(100, Math.round((daysRun / days) * 100)),
   };
 }
 

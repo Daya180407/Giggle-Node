@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { saveAppearanceAction } from "@/app/actions";
+import { DEFAULT_INR_PER_USD, formatConvertedMoney } from "@/lib/currency";
 import { requireAreaPage } from "@/lib/permissions";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
@@ -69,11 +70,39 @@ export default async function AdminAppearancePage({
               <h3 className="text-sm font-bold">Currency</h3>
               <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
                 Every public price — AI starting plans, plan matrix, value board, compare and search cards — is shown in
-                US dollars. Payment amounts (Razorpay / manual transfers) still use the currency saved in the payments
-                panel, because that is what the buyer is actually charged.
+                US dollars, converted from the rupee price at the exchange rate below. Razorpay collects the order in
+                INR and the buyer&apos;s bank converts at its live rate, so these dollar figures are estimates, never a
+                1:1 swap.
               </p>
             </div>
             <span className="chip bg-emerald-50 text-emerald-700">$ USD · locked</span>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)] sm:items-end">
+            <div>
+              <label className="label" htmlFor="usdRate">
+                Exchange rate — rupees per $1
+              </label>
+              <input
+                id="usdRate"
+                name="usdRate"
+                type="number"
+                min={1}
+                max={1000}
+                step="0.01"
+                defaultValue={appearance.usdRate || DEFAULT_INR_PER_USD}
+                className="field !py-2 text-xs"
+                required
+              />
+              <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
+                Update it when the rupee moves. Every sponsor price and chat CPM is saved in rupees and shown in dollars
+                at this rate.
+              </p>
+            </div>
+            <div className="rounded-xl border border-line bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+              Example: a ₹15,000 booking shows as{" "}
+              <strong className="text-ink">{formatConvertedMoney(15000, "USD", appearance.usdRate)}</strong> on the
+              public sponsor page. Razorpay charges ₹15,000 and the card issuer does the live conversion.
+            </div>
           </div>
         </section>
 
