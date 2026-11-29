@@ -11,6 +11,7 @@ import {
   verifyCredentials,
 } from "@/lib/auth";
 import { hashPassword, randomToken, sha256Hex } from "@/lib/crypto";
+import { publicHostFor } from "@/lib/allowed-origins";
 import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 
 /**
@@ -58,12 +59,19 @@ function safeNext(value: string): string {
   return value;
 }
 
-/** Absolute origin for links inside email, taken from the request the user came from. */
+/**
+ * Absolute origin for links inside email, taken from the request the user came
+ * from. A proxy hop often forwards to an internal host, so prefer the public
+ * host that middleware restored and fall back to the configured site origin.
+ */
 async function siteOrigin(): Promise<string> {
   const headerList = await headers();
   const proto = headerList.get("x-forwarded-proto") ?? "https";
-  const host = headerList.get("host") ?? "gigglenode.com";
-  return `${proto}://${host}`;
+  const host = publicHostFor(
+    headerList.get("origin"),
+    headerList.get("x-forwarded-host") ?? headerList.get("host"),
+  );
+  return `${proto}://${host ?? "gigglenode.com"}`;
 }
 
 /** Fresh single-use magic link for a new account (valid for 24 hours). */
@@ -103,6 +111,45 @@ async function sendVerifyMail(user: User, token: string, next: string): Promise<
 
   const queued = (readDb().emailOutbox ?? []).filter(
     (m) => m.status === "queued" && m.kind === "verify" && m.to.toLowerCase() === user.email.toLowerCase(),
+  );
+  if (queued.length === 0) return;
+  const results = await deliverEmails(queued);
+  mutateDb((d) => {
+    for (const result of results) {
+      const row = d.emailOutbox?.find((m) => m.id === result.id);
+      if (!row) continue;
+      if (result.ok) {
+        row.status = "sent";
+        row.sentAt = new Date().toISOString();
+      } else {
+        row.status = "failed";
+        row.error = (result.error ?? "Delivery failed").slice(0, 220);
+      }
+    }
+  });
+}
+
+/** Queue the password-reset mail and deliver it right away when Resend is configured. */
+async function sendResetMail(user: User, token: string): Promise<void> {
+  const link = `${await siteOrigin()}/reset-password/${token}`;
+  mutateDb((d) => {
+    const current = getSiteSettings(d);
+    queueEmail(d, current.email, {
+      to: user.email,
+      kind: "reset",
+      subject: renderTemplate("Reset your {{site}} password", { site: current.siteName }),
+      body: renderTemplate(
+        `Hi {{name}},\n\nOpen this link to choose a new {{site}} password:\n\n${link}\n\nThe link works once and expires in one hour. If you did not ask for this, ignore this email — your current password still works.\n\n— The {{site}} team`,
+        { name: user.name, site: current.siteName },
+      ),
+      force: true,
+    });
+  });
+  await flushPendingWrites();
+  if (!mailerConfigured()) return;
+
+  const queued = (readDb().emailOutbox ?? []).filter(
+    (m) => m.status === "queued" && m.kind === "reset" && m.to.toLowerCase() === user.email.toLowerCase(),
   );
   if (queued.length === 0) return;
   const results = await deliverEmails(queued);
@@ -383,7 +430,7 @@ export async function forgotPasswordAction(_prev: AuthState, formData: FormData)
       d.authEvents.push({ ip, at: new Date().toISOString(), kind: "reset" });
       pruneAuthEvents(d);
     });
-    await flushPendingWrites();
+    await sendResetMail(user, token);
     // Never hand the token back to the browser once real email delivery exists:
     // that would let anyone reset any account by typing its email address.
     resetLink = showFallbackLink() ? `/reset-password/${token}` : undefined;

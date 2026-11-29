@@ -1029,6 +1029,7 @@ export type EmailMessage = {
     | "newsletter"
     | "verify"
     | "magic-link"
+    | "reset"
     | "payment-slip"
     | "ad-cancelled"
     | "test";
