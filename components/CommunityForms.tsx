@@ -242,8 +242,8 @@ export function ClaimListingForm({ aiId, aiName }: { aiId: string; aiName: strin
   );
 }
 
-/** Vendor / moderator reply box under a review. */
-export function ReviewReplyForm({ ratingId }: { ratingId: string }) {
+/** Vendor / listing-owner / moderator reply box under a review. */
+export function ReviewReplyForm({ ratingId, label = "Reply as the vendor" }: { ratingId: string; label?: string }) {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(replyToReviewAction, { ok: false });
   const router = useRouter();
 
@@ -258,7 +258,7 @@ export function ReviewReplyForm({ ratingId }: { ratingId: string }) {
 
   return (
     <details className="mt-2">
-      <summary className="cursor-pointer text-[11px] font-semibold text-brand">Reply as the vendor</summary>
+      <summary className="cursor-pointer text-[11px] font-semibold text-brand">{label}</summary>
       <form action={formAction} className="mt-1.5 space-y-1.5">
         <input type="hidden" name="ratingId" value={ratingId} />
         <textarea

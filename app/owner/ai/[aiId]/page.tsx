@@ -6,8 +6,11 @@ import {
   saveOwnerPriceAction,
 } from "@/app/owner-actions";
 import AiLogo from "@/components/AiLogo";
+import { ReviewReplyForm } from "@/components/CommunityForms";
+import { repliesFor } from "@/lib/community";
 import { getCurrentOwner } from "@/lib/owner-auth";
 import { ownsAi, priceChangeWindow, priceWaitHours, verifiedOwnerFor } from "@/lib/owners";
+import { aiReviews, timeAgo } from "@/lib/rank";
 import { refreshDb } from "@/lib/store";
 import type { Model } from "@/lib/types";
 
@@ -132,6 +135,11 @@ export default async function OwnerAiPage({
   const blanks = Math.max(1, 3 - plans.length);
   const window = priceChangeWindow(db, ai.id);
   const verified = verifiedOwnerFor(db, ai.id);
+  const reviews = aiReviews(db, ai.id, 12);
+  const replies = repliesFor(
+    db,
+    reviews.map((row) => row.rating.id),
+  );
 
   return (
     <div className="space-y-4">
@@ -257,6 +265,42 @@ export default async function OwnerAiPage({
             <ModelFields aiId={ai.id} />
           </div>
         </details>
+      </section>
+
+      <section className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold">Recent reviews</h3>
+          <span className="text-[11px] text-muted">{reviews.length} shown</span>
+        </div>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+          Answer a review publicly. Your reply appears under it on the listing as {owner.displayName} · Owner.
+          Reviews themselves stay with the GiggleNode team.
+        </p>
+        <div className="mt-3 divide-y divide-line">
+          {reviews.map(({ rating, user: reviewer }) => (
+            <div key={rating.id} className="py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold">{reviewer?.name ?? "GiggleNode user"}</span>
+                <span className="chip bg-amber-50 text-amber-700">{rating.stars} ★</span>
+                <span className="ml-auto text-[11px] text-muted">{timeAgo(rating.updatedAt)}</span>
+              </div>
+              <p className="mt-1.5 text-sm text-slate-600">{rating.review}</p>
+              {(replies.get(rating.id) ?? []).map((reply) => (
+                <div key={reply.id} className="mt-2 border-l-2 border-brand pl-3">
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-brand">
+                    Reply from {reply.vendorName}
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-700">{reply.body}</p>
+                  <p className="mt-0.5 text-[10px] text-muted">{timeAgo(reply.createdAt)}</p>
+                </div>
+              ))}
+              <ReviewReplyForm ratingId={rating.id} label="Reply as the owner" />
+            </div>
+          ))}
+          {reviews.length === 0 ? (
+            <p className="py-2 text-sm text-muted">No written reviews yet. When a visitor writes one it appears here.</p>
+          ) : null}
+        </div>
       </section>
     </div>
   );

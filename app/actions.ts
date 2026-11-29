@@ -24,6 +24,8 @@ import {
 } from "@/lib/community-chat";
 import { CHAT_AD_MAX_VIEWS, CHAT_AD_MIN_VIEWS, chatAdCpm, chatAdPrice, isChatAdLive } from "@/lib/ads";
 import { getCurrentUser, requestIp } from "@/lib/auth";
+import { getCurrentOwner } from "@/lib/owner-auth";
+import { ownsAi } from "@/lib/owners";
 import { CATEGORIES, getCategories, slugifyCategory } from "@/lib/categories";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { parseCsv } from "@/lib/csv";
@@ -5042,8 +5044,10 @@ export async function reviewClaimAction(formData: FormData) {
 }
 
 export async function replyToReviewAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "Please log in to reply." };
+  // The owner session has its own cookie (scoped to /owner), so a reply typed in
+  // the owner dashboard never carries the site-user cookie and vice versa.
+  const [user, owner] = await Promise.all([getCurrentUser(), getCurrentOwner()]);
+  if (!user && !owner) return { ok: false, error: "Please log in to reply." };
   const ratingId = String(formData.get("ratingId") ?? "");
   const body = String(formData.get("body") ?? "").trim().slice(0, 600);
   if (body.length < 10) return { ok: false, error: "Please write at least 10 characters." };
@@ -5052,14 +5056,30 @@ export async function replyToReviewAction(_prev: ActionState, formData: FormData
   const rating = db.ratings.find((row) => row.id === ratingId);
   if (!rating) return { ok: false, error: "That review no longer exists." };
   const model = db.models.find((row) => row.id === rating.modelId);
-  const ai = model ? db.ai.find((row) => row.id === model.aiId) : null;
+  const ai = model
+    ? db.ai.find((row) => row.id === model.aiId)
+    : rating.aiId
+      ? db.ai.find((row) => row.id === rating.aiId)
+      : null;
   if (!ai) return { ok: false, error: "That review no longer exists." };
 
-  const isVendor = Boolean(ai.claim && ai.claim.email.toLowerCase() === user.email.toLowerCase());
-  const isModerator = canAccess(user.role, "ratings", resolveRoles(db.roles));
-  if (!isVendor && !isModerator) {
-    return { ok: false, error: "Only the verified vendor or a GiggleNode moderator can reply here." };
+  const isVendor = Boolean(
+    user && ai.claim && ai.claim.email.toLowerCase() === user.email.toLowerCase(),
+  );
+  const isListingOwner = Boolean(owner && ownsAi(db, owner.id, ai.id));
+  const isModerator = Boolean(user && canAccess(user.role, "ratings", resolveRoles(db.roles)));
+  if (!isVendor && !isListingOwner && !isModerator) {
+    return {
+      ok: false,
+      error: "Only the AI owner, verified vendor or a GiggleNode moderator can reply here.",
+    };
   }
+
+  const author = isVendor
+    ? { name: ai.claim!.vendorName, email: user!.email }
+    : isListingOwner
+      ? { name: `${owner!.displayName} · Owner`, email: owner!.email }
+      : { name: `${user!.name} · GiggleNode`, email: user!.email };
 
   mutateDb((draft) => {
     if (!Array.isArray(draft.reviewReplies)) draft.reviewReplies = [];
@@ -5067,15 +5087,22 @@ export async function replyToReviewAction(_prev: ActionState, formData: FormData
       id: uid("rep"),
       ratingId,
       aiId: ai.id,
-      vendorName: isVendor ? ai.claim!.vendorName : `${user.name} · GiggleNode`,
-      email: user.email,
+      vendorName: author.name,
+      email: author.email,
       body,
       createdAt: new Date().toISOString(),
     });
   });
   await flushPendingWrites();
   revalidatePath(`/ai/${ai.slug}`);
-  return { ok: true, message: isVendor ? "Your reply is published under the review." : "Moderator reply published." };
+  revalidatePath(`/owner/ai/${ai.id}`);
+  return {
+    ok: true,
+    message:
+      isModerator && !isVendor && !isListingOwner
+        ? "Moderator reply published."
+        : "Your reply is published under the review.",
+  };
 }
 
 /* ==================== price alerts & newsletter ==================== */
