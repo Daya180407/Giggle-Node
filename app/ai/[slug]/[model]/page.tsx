@@ -273,13 +273,15 @@ export default async function ModelPage({ params, searchParams }: Props) {
                   </div>
                   <p className="mt-1.5 text-sm text-slate-600">{rating.review}</p>
                   <ReviewDetail rating={rating} />
-                  <form action={reportRatingAction} className="mt-1.5">
-                    <input type="hidden" name="id" value={rating.id} />
-                    <input type="hidden" name="back" value={`/ai/${ai.slug}/${model.slug}`} />
-                    <button className="text-[11px] font-medium text-muted transition hover:text-rose-600">
-                      ⚑ Report this review
-                    </button>
-                  </form>
+                  {rating.userId !== user?.id ? (
+                    <form action={reportRatingAction} className="mt-1.5">
+                      <input type="hidden" name="id" value={rating.id} />
+                      <input type="hidden" name="back" value={`/ai/${ai.slug}/${model.slug}`} />
+                      <button className="text-[11px] font-medium text-muted transition hover:text-rose-600">
+                        ⚑ Report this review
+                      </button>
+                    </form>
+                  ) : null}
                 </div>
               ))}
               {reviews.length === 0 ? (

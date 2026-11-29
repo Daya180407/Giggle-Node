@@ -843,13 +843,15 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
                       </div>
                     ))}
                     {canReply ? <ReviewReplyForm ratingId={rating.id} /> : null}
-                    <form action={reportRatingAction} className="mt-1.5">
-                      <input type="hidden" name="id" value={rating.id} />
-                      <input type="hidden" name="back" value={`/ai/${ai.slug}`} />
-                      <button className="text-[11px] font-medium text-muted transition hover:text-rose-600">
-                        ⚑ Report this review
-                      </button>
-                    </form>
+                    {rating.userId !== user?.id ? (
+                      <form action={reportRatingAction} className="mt-1.5">
+                        <input type="hidden" name="id" value={rating.id} />
+                        <input type="hidden" name="back" value={`/ai/${ai.slug}`} />
+                        <button className="text-[11px] font-medium text-muted transition hover:text-rose-600">
+                          ⚑ Report this review
+                        </button>
+                      </form>
+                    ) : null}
                   </div>
                 );
               })}
