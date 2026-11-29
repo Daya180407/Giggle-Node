@@ -8,6 +8,8 @@ next-env.d.ts
 .env.local
 .vercel-env.local
 data/db.json
+data/ad-metrics.json
+data/ad-metrics.json.tmp
 .DS_Store
 /freebuff-sites-build/
 /.open-next/

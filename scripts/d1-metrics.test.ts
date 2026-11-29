@@ -176,6 +176,34 @@ test("counters are read back from a brand-new engine over the same database file
   }
 });
 
+/**
+ * The same sequence the app's view beacon sends: two hits with one dedupe key, a
+ * click, then a burst of views. With a single campaign on the surface the paced
+ * burst must leave nothing to serve.
+ */
+test("the view-beacon sequence drops a campaign that exhausted its paced allowance", async () => {
+  const db = memoryBinding();
+  const now = new Date("2026-11-29T12:00:00.000Z");
+  const campaign = inventory({ createdAt: "2026-11-29T00:00:00.000Z", budget: 1_000 });
+  const view = (dedupeKey: string) =>
+    d1RecordImpression(db, { kind: "chat", id: campaign.id, day: DAY, at: AT, dedupeKey });
+
+  await view("k1");
+  const duplicate = await view("k1");
+  assert.equal(duplicate.impressions, 1);
+
+  const afterClick = await d1RecordClick(db, { kind: "chat", id: campaign.id, day: DAY, at: AT });
+  assert.deepEqual(afterClick, { impressions: 1, clicks: 1 });
+
+  for (let index = 0; index < 200; index += 1) await view(`burst_${index}`);
+
+  const totals = await d1CountersForMany(db, [{ kind: campaign.kind, id: campaign.id }]);
+  const pool = overlayDelivered([campaign], totals);
+  assert.equal(pool[0].delivered, 201);
+  assert.equal(checkEligibility(pool[0], now).reason, "pacing");
+  assert.equal(selectAd(pool, now, 0), null, "nothing should be left to serve");
+});
+
 test("pacing reads persisted totals and throttles the campaign out of selection", async () => {
   const db = memoryBinding();
   const now = new Date("2026-11-29T12:00:00.000Z");
