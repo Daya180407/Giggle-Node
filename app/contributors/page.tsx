@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import UserAvatar from "@/components/UserAvatar";
 import { getCurrentUser } from "@/lib/auth";
 import { badgesFor, pointBoard } from "@/lib/gamification";
@@ -20,6 +21,7 @@ export default async function ContributorsPage() {
   const settings = getSiteSettings(db).gamification;
   const board = settings.topContributorsEnabled ? pointBoard(db, 10) : [];
   const myBadges = user ? badgesFor(db, user, 0) : [];
+  const viewerIsAdmin = user?.role === "admin";
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
@@ -62,7 +64,17 @@ export default async function ContributorsPage() {
                 <UserAvatar user={row.user} size={36} className="ring-1 ring-white" />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1 truncate text-sm font-semibold text-ink">
-                    {row.user.name}
+                    {viewerIsAdmin && !isMe ? (
+                      <Link
+                        href={`/admin/users/${row.user.id}`}
+                        className="hover:text-brand hover:underline"
+                        title={`Open ${row.user.name}'s profile`}
+                      >
+                        {row.user.name}
+                      </Link>
+                    ) : (
+                      row.user.name
+                    )}
                     {isMe ? <span className="chip bg-white text-brand">You</span> : null}
                     {row.badges.slice(0, 2).map((badge) => (
                       <span key={badge} className="chip bg-indigo-50 text-indigo-700">

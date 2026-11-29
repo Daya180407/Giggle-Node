@@ -872,7 +872,11 @@ export async function postCommunityMessageAction(_prev: ActionState, formData: F
       error: "You are banned from this community. Contact the site team if you think this is a mistake.",
     };
   }
-  if (!isCommunityMember(db, user.id, isUniversal ? UNIVERSAL_AI_ID : aiId, targetRoomId)) {
+  // Staff can post in any room without joining it; everyone else must join.
+  if (
+    !staffMember &&
+    !isCommunityMember(db, user.id, isUniversal ? UNIVERSAL_AI_ID : aiId, targetRoomId)
+  ) {
     return { ok: false, error: "Join this community before posting a message." };
   }
 
@@ -905,7 +909,8 @@ export async function postCommunityMessageAction(_prev: ActionState, formData: F
       attachment,
       createdAt: new Date().toISOString(),
     });
-    addCommunityMember(draft, user.id, isUniversal ? UNIVERSAL_AI_ID : aiId, targetRoomId);
+    // Staff post without becoming members; the room stays a normal chat for them.
+    if (!staffMember) addCommunityMember(draft, user.id, isUniversal ? UNIVERSAL_AI_ID : aiId, targetRoomId);
     pruneCommunityMessages(draft, getSiteSettings(draft).community.retentionDays);
   });
 

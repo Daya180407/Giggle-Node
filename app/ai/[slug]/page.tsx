@@ -70,6 +70,8 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { pricingReport } = await searchParams;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
+  // Only the site admin may open another member's profile.
+  const viewerIsAdmin = user?.role === "admin";
   // Sidebar only carries list placements booked on the All AI list.
   const sidebarAd = await serveAd(db, "ai-sidebar");
   const ai = db.ai.find((a) => a.slug === slug);
@@ -818,7 +820,17 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
                   <div key={rating.id} className="py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <UserAvatar user={reviewer ?? { name: "GiggleNode user", avatar: "U" }} size={28} />
-                      <span className="text-sm font-semibold">{reviewer?.name ?? "GiggleNode user"}</span>
+                      {viewerIsAdmin && reviewer ? (
+                        <Link
+                          href={`/admin/users/${reviewer.id}`}
+                          className="text-sm font-semibold hover:text-brand hover:underline"
+                          title={`Open ${reviewer.name}'s profile`}
+                        >
+                          {reviewer.name}
+                        </Link>
+                      ) : (
+                        <span className="text-sm font-semibold">{reviewer?.name ?? "GiggleNode user"}</span>
+                      )}
                       {reviewer?.verified ? <BadgeSeal kind="verified" size={16} /> : null}
                       <Stars value={rating.stars} size={15} />
                       <span className="ml-auto text-xs text-muted">{timeAgo(rating.updatedAt)}</span>

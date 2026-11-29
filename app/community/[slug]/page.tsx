@@ -102,9 +102,12 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
   const messages = roomMessages.slice(-100);
   const avatarFor = new Map(db.users.map((row) => [row.id, row.avatarUrl ?? null]));
   const memberCount = communityMemberCount(db, room.aiId, room.roomId);
-  const joined = user ? isCommunityMember(db, user.id, room.aiId, room.roomId) : false;
-  const stat = ai ? buildView(db).aiStats.get(ai.id) : undefined;
   const staff = user ? isStaffRole(user.role, resolveRoles(db.roles)) : false;
+  // Staff moderate every room, so they count as joined without joining it.
+  const joined = user ? staff || isCommunityMember(db, user.id, room.aiId, room.roomId) : false;
+  const profileOpen = (userId: string) =>
+    user?.role === "admin" && db.users.some((row) => row.id === userId);
+  const stat = ai ? buildView(db).aiStats.get(ai.id) : undefined;
   const ban = user ? communityBanFor(db, user.id, room.aiId, room.roomId) : null;
   const back = `/community/${room.slug}`;
   // The fill chain decides every chat ad: approved, inside its dates, under its
@@ -265,7 +268,17 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
                           className="flex items-center gap-1 text-[13.5px] font-semibold leading-tight"
                           style={{ color: senderTone(message.userId) }}
                         >
-                          <span className="truncate">{message.userName}</span>
+                          {profileOpen(message.userId) ? (
+                            <Link
+                              href={`/admin/users/${message.userId}`}
+                              className="truncate hover:underline"
+                              title={`Open ${message.userName}'s profile`}
+                            >
+                              {message.userName}
+                            </Link>
+                          ) : (
+                            <span className="truncate">{message.userName}</span>
+                          )}
                           {official ? <OfficialTick /> : null}
                         </p>
                       ) : null}

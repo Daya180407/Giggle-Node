@@ -63,6 +63,8 @@ export default async function ModelPage({ params, searchParams }: Props) {
   const helpful = helpfulScore(db, ai.id, model.id);
   const myHelpful = myHelpfulVote(db, ai.id, model.id, user?.id ?? null);
   const reviews = modelReviews(db, model.id, 8);
+  // Only the site admin may open another member's profile.
+  const viewerIsAdmin = user?.role === "admin";
   const siblings = (view.modelsByAi.get(ai.id) ?? [])
     .filter((m) => m.id !== model.id)
     .map((m) => view.modelStats.get(m.id))
@@ -261,7 +263,17 @@ export default async function ModelPage({ params, searchParams }: Props) {
                 <div key={rating.id} className="py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <UserAvatar user={reviewer ?? { name: "User", avatar: "U" }} size={28} />
-                    <span className="text-sm font-semibold">{reviewer?.name ?? "User"}</span>
+                    {viewerIsAdmin && reviewer ? (
+                      <Link
+                        href={`/admin/users/${reviewer.id}`}
+                        className="text-sm font-semibold hover:text-brand hover:underline"
+                        title={`Open ${reviewer.name}'s profile`}
+                      >
+                        {reviewer.name}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-semibold">{reviewer?.name ?? "User"}</span>
+                    )}
                     {reviewer?.verified ? <BadgeSeal kind="verified" size={16} /> : null}
                     <Stars value={rating.stars} size={15} />
                     {rating.lastEditedAt ? (
