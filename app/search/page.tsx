@@ -104,7 +104,7 @@ export default async function SearchPage({
                 AI tools <span className="text-slate-400">({results.ais.length})</span>
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {results.ais.slice(0, 8).map((s) => (
+                {results.ais.map((s) => (
                   <AiCard key={s.ai.id} stat={s} saved={saved.has(s.ai.id)} back={`/search?q=${encodeURIComponent(q)}`} />
                 ))}
               </div>
@@ -117,7 +117,7 @@ export default async function SearchPage({
                 Models <span className="text-slate-400">({results.models.length})</span>
               </h2>
               <div className="card divide-y divide-line overflow-hidden">
-                {results.models.slice(0, 10).map((m) => (
+                {results.models.map((m) => (
                   <Link
                     key={m.model.id}
                     href={`/ai/${m.ai.slug}/${m.model.slug}`}
@@ -148,7 +148,7 @@ export default async function SearchPage({
                 Guides <span className="text-slate-400">({results.posts.length})</span>
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {results.posts.slice(0, 6).map((p) => (
+                {results.posts.map((p) => (
                   <PostCard key={p.id} post={p} />
                 ))}
               </div>
