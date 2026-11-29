@@ -18,17 +18,20 @@ export default function BadgeSeal({
   kind,
   size = 72,
   className = "",
+  animate = true,
 }: {
   kind: BadgeKind;
   size?: number;
   className?: string;
+  /** Only the Elite seal has motion; locked marks can opt out. */
+  animate?: boolean;
 }) {
   const badge = BADGES[kind];
   return (
     <span
       aria-hidden="true"
       title={badge.label}
-      className={`badge-seal ${kind === "elite" ? "badge-seal--elite" : ""} ${className}`.trim()}
+      className={`badge-seal ${kind === "elite" && animate ? "badge-seal--elite" : ""} ${className}`.trim()}
       style={{
         width: size,
         height: size,

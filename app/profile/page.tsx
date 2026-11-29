@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import BadgeSeal from "@/components/BadgeSeal";
 import { AiLogo, Stars } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { buildView, contributorBoard, timeAgo } from "@/lib/rank";
@@ -42,6 +43,25 @@ export default async function ProfilePage() {
   const follows = db.follows.filter((f) => f.userId === user.id);
   const reviews = myRatings.filter((r) => r.review && r.review.trim().length > 0).length;
   const avgGiven = myRatings.length ? myRatings.reduce((s, r) => s + r.stars, 0) / myRatings.length : 0;
+  // Owner logins are a separate account type, so match by verified mailbox.
+  const ownerAccount = (db.ownerAccounts ?? []).find(
+    (row) => row.email.toLowerCase() === user.email.toLowerCase(),
+  );
+  const ownedListings = ownerAccount
+    ? (db.aiOwners ?? []).filter((row) => row.ownerId === ownerAccount.id).length
+    : 0;
+  const badges = [
+    { kind: "verified", name: "Verified user", hint: "Email confirmed", earned: Boolean(user.verified) } as const,
+    {
+      kind: "top-reviewer",
+      name: "Top reviewer",
+      hint: "Top 10 contributors",
+      earned: rankIndex >= 0 && rankIndex < 10,
+    } as const,
+    { kind: "ai-owner", name: "AI owner", hint: "Claimed listing", earned: ownedListings > 0 } as const,
+    { kind: "elite", name: "GiggleNode Elite", hint: "Reserved for the site team", earned: isStaff } as const,
+  ];
+  const earnedBadges = badges.filter((badge) => badge.earned);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
@@ -52,9 +72,15 @@ export default async function ProfilePage() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="display text-2xl text-ink">{user.name}</h1>
-            {rankIndex >= 0 && rankIndex < 10 ? (
-              <span className="chip bg-amber-100 text-amber-700">🏅 Top reviewer #{rankIndex + 1}</span>
-            ) : null}
+            {earnedBadges.map((badge) => (
+              <span
+                key={badge.kind}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+              >
+                <BadgeSeal kind={badge.kind} size={17} animate={false} />
+                {badge.kind === "top-reviewer" ? `Top reviewer #${rankIndex + 1}` : badge.name}
+              </span>
+            ))}
             {isStaff ? <span className="chip chip-brand">{roleLabel(user.role, roles)}</span> : null}
           </div>
           <p className="truncate text-sm text-slate-600" title={user.email}>
@@ -82,6 +108,36 @@ export default async function ProfilePage() {
           </div>
         ))}
       </div>
+
+      <section className="card mt-4 p-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold">Your badges</h2>
+            <p className="mt-1 text-xs text-muted">Seals unlocked by this account. Locked seals show how to earn them.</p>
+          </div>
+          <span className="chip bg-slate-100 text-slate-600">{earnedBadges.length} of 4 unlocked</span>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {badges.map((badge) => (
+            <div
+              key={badge.kind}
+              className={`rounded-xl border p-3 text-center ${
+                badge.earned
+                  ? badge.kind === "elite"
+                    ? "border-amber-200 bg-amber-50/50"
+                    : "border-line bg-slate-50/60"
+                  : "border-dashed border-line bg-white opacity-60"
+              }`}
+            >
+              <span className={badge.earned ? "" : "grayscale"}>
+                <BadgeSeal kind={badge.kind} size={72} className="mx-auto" animate={badge.earned} />
+              </span>
+              <p className="mt-2 text-[11px] font-semibold text-ink">{badge.name}</p>
+              <p className="text-[10px] text-muted">{badge.earned ? "Unlocked" : badge.hint}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Member menu: normal accounts get their own links; staff also get the admin shortcut. */}
       <section className="card mt-4 p-4">
