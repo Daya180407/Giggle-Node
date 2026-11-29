@@ -1269,3 +1269,61 @@ html[data-theme="dark"] .matrix-table tbody th {
     animation: none;
   }
 }
+
+/* --------------------------- premium badge seals --------------------------- */
+/* One badge is cropped out of the 2x2 sheet; only the Elite seal animates. */
+
+.badge-seal {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  background-image: url("/badges/gigglenode-badges.png");
+  background-repeat: no-repeat;
+  vertical-align: middle;
+}
+
+.badge-seal--elite {
+  filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.4));
+  animation: badge-elite-glow 3.4s ease-in-out infinite;
+}
+
+.badge-seal--elite::after {
+  content: "";
+  position: absolute;
+  inset: 16%;
+  border-radius: 9999px;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.75) 48%, transparent 66%);
+  background-size: 260% 100%;
+  mix-blend-mode: screen;
+  animation: badge-elite-shine 3.4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes badge-elite-shine {
+  0% {
+    background-position: 170% 0;
+  }
+  55%,
+  100% {
+    background-position: -70% 0;
+  }
+}
+
+@keyframes badge-elite-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
+    transform: scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.8));
+    transform: scale(1.03);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge-seal--elite,
+  .badge-seal--elite::after {
+    animation: none;
+  }
+}
