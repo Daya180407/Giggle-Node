@@ -1659,16 +1659,16 @@ export async function saveSettingsAction(formData: FormData) {
   const rawLogoImage = String(formData.get("logoImage") ?? "").trim();
   const language: "en" | "hi" = String(formData.get("language") ?? "en") === "hi" ? "hi" : "en";
 
-  const adsEnabled = formData.get("adsEnabled") === "on";
-  const rawAdClient = String(formData.get("adsClientId") ?? "").trim();
-  const adClientMatch = rawAdClient.match(/(?:ca-)?pub-(\d{16})/i);
-  if (rawAdClient && !adClientMatch) redirect("/admin/settings?error=ads");
-  const adsClientId = adClientMatch ? `ca-pub-${adClientMatch[1]}` : "";
-  if (adsEnabled && !adsClientId) redirect("/admin/settings?error=ads");
-  const adSlot = (key: string) => String(formData.get(key) ?? "").replace(/\D/g, "").slice(0, 20);
-  const adsTopSlot = adSlot("adsTopSlot");
-  const adsSidebarSlot = adSlot("adsSidebarSlot");
-  const adsArticleSlot = adSlot("adsArticleSlot");
+  // Ad surfaces are first-party only: this switch decides whether a placement may
+  // render at all, and the fill chain decides which ad wins it.
+  const adSurfaces = {
+    homeTop: formData.get("adSurfaceHomeTop") === "on",
+    aiSidebar: formData.get("adSurfaceAiSidebar") === "on",
+    blogInline: formData.get("adSurfaceBlogInline") === "on",
+  };
+  const adHouseHrefRaw = String(formData.get("adHouseHref") ?? "").trim().slice(0, 200);
+  const adHouseHref =
+    !adHouseHrefRaw || adHouseHrefRaw.startsWith("/") || adHouseHrefRaw.startsWith("https://") ? adHouseHrefRaw : "";
 
   const intField = (key: string, fallback: number, min: number, max: number) => {
     const value = Number(formData.get(key));
@@ -1704,11 +1704,9 @@ export async function saveSettingsAction(formData: FormData) {
     siteName,
     logoEmoji,
     language,
-    adsEnabled,
-    adsClientId,
-    adsTopSlot,
-    adsSidebarSlot,
-    adsArticleSlot,
+    adSurfaces,
+    adHouseText: String(formData.get("adHouseText") ?? "").trim().slice(0, 140),
+    adHouseHref,
     supportEmail,
     community: {
       enabled: formData.get("communityEnabled") === "on",
@@ -1720,8 +1718,6 @@ export async function saveSettingsAction(formData: FormData) {
       maxMessageLength: intField("communityMaxMessageLength", previousSettings.community.maxMessageLength, 40, 2000),
       maxPerHour: intField("communityMaxPerHour", previousSettings.community.maxPerHour, 1, 200),
       adsEnabled: formData.get("communityAdsEnabled") === "on",
-      adTopSlot: adSlot("communityAdTopSlot"),
-      adInlineSlot: adSlot("communityAdInlineSlot"),
       adEvery: intField("communityAdEvery", previousSettings.community.adEvery, 3, 50),
       houseAdText: String(formData.get("communityHouseAdText") ?? "").trim().slice(0, 140),
       houseAdHref: communityHouseAdHref,
@@ -1742,7 +1738,10 @@ export async function saveSettingsAction(formData: FormData) {
       admin,
       "updated",
       "Site settings",
-      `Announcement ${next.announcementEnabled ? "on" : "off"}, signups ${next.allowSignups ? "on" : "off"}, ratings ${next.allowRatings ? "on" : "off"}, promo ${next.showPromotions ? "on" : "off"}, ads ${adsEnabled ? "on" : "off"}, community ${next.community.enabled ? "on" : "off"} (${next.community.retentionDays} day retention)`,
+      `Announcement ${next.announcementEnabled ? "on" : "off"}, signups ${next.allowSignups ? "on" : "off"}, ratings ${next.allowRatings ? "on" : "off"}, promo ${next.showPromotions ? "on" : "off"}, ad surfaces ${Object.entries(adSurfaces)
+        .filter(([, on]) => on)
+        .map(([key]) => key)
+        .join(",") || "off"}, community ${next.community.enabled ? "on" : "off"} (${next.community.retentionDays} day retention)`.slice(0, 240),
     );
   });
   revalidatePath("/");

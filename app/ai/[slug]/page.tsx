@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { toggleBookmarkAction, toggleFollowAction, togglePriceAlertAction } from "@/app/actions";
-import AdSlot from "@/components/AdSlot";
+import AdSurface from "@/components/AdSurface";
+import { serveAd } from "@/lib/adfill";
 import { ClaimListingForm, ReviewReplyForm } from "@/components/CommunityForms";
 import ContributePanel from "@/components/ContributePanel";
 import EmbedBadge from "@/components/EmbedBadge";
@@ -67,6 +68,8 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { pricingReport } = await searchParams;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
+  // Sidebar only carries list placements booked on the All AI list.
+  const sidebarAd = await serveAd(db, "ai-sidebar");
   const ai = db.ai.find((a) => a.slug === slug);
   // A hidden listing is removed from the public site: its detail page must 404 too.
   if (!ai || ai.hidden) notFound();
@@ -968,8 +971,13 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
 
           <EmbedBadge slug={ai.slug} name={ai.name} />
 
-          {settings.adsEnabled && settings.adsClientId && settings.adsSidebarSlot ? (
-            <AdSlot clientId={settings.adsClientId} slotId={settings.adsSidebarSlot} variant="sidebar" />
+          {settings.adSurfaces.aiSidebar && (sidebarAd || settings.adHouseText) ? (
+            <AdSurface
+              ad={sidebarAd}
+              houseText={settings.adHouseText}
+              houseHref={settings.adHouseHref}
+              variant="sidebar"
+            />
           ) : null}
 
           {compareOpponent ? (

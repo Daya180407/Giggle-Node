@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { chatAdDestination, isChatAdLive, placementDestination } from "@/lib/ads";
+import { recordClick } from "@/lib/admetrics";
 import { isPlacementLive } from "@/lib/sponsors";
 import { mutateDb } from "@/lib/store";
 
@@ -39,7 +40,10 @@ export async function GET(request: Request) {
       }
     }
   });
-  void counted;
+  if (counted) {
+    // D1 is the click of record; the document counter above stays a display mirror.
+    await recordClick({ kind: kind === "chat" ? "chat" : "placement", id }).catch(() => undefined);
+  }
 
   return NextResponse.redirect(new URL(destination, request.url));
 }

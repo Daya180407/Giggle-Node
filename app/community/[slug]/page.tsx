@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { deleteCommunityMessageAction, joinCommunityAction, reportCommunityMessageAction } from "@/app/actions";
+import AdSurface from "@/components/AdSurface";
 import ChatSponsoredAd from "@/components/ChatSponsoredAd";
-import CommunityAd from "@/components/CommunityAd";
 import CommunityChatScroll from "@/components/CommunityChatScroll";
 import CommunityComposer from "@/components/CommunityComposer";
 import OfficialTick from "@/components/OfficialTick";
@@ -22,7 +22,7 @@ import {
   REPORT_REASONS,
   sweepCommunityMessages,
 } from "@/lib/community-chat";
-import { chatAdCreative, chatAdForSlot, liveChatAds } from "@/lib/ads";
+import { serveAd, serveAdRotation } from "@/lib/adfill";
 import { buildView } from "@/lib/rank";
 import { isStaffRole, resolveRoles } from "@/lib/roles";
 import { getSiteSettings } from "@/lib/settings";
@@ -106,15 +106,12 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
   const staff = user ? isStaffRole(user.role, resolveRoles(db.roles)) : false;
   const ban = user ? communityBanFor(db, user.id, room.aiId, room.roomId) : null;
   const back = `/community/${room.slug}`;
-  // Paid chat campaigns share the slot with AdSense/house ads. A live campaign
-  // wins the slot; when its bought views run out it disappears automatically.
-  const sponsoredAds = community.adsEnabled && settings.sponsorsEnabled ? liveChatAds(db) : [];
+  // The fill chain decides every chat ad: approved, inside its dates, under its
+  // bought impressions and inside its delivery pace. Nothing eligible leaves the
+  // house ad, and an empty house ad collapses the slot.
+  const chatRotation = community.adsEnabled ? await serveAdRotation(db, "community-inline", 12) : [];
+  const topChatAd = community.adsEnabled ? await serveAd(db, "community-top") : null;
   let chatAdSlot = 0;
-
-  const adsReady = settings.adsEnabled && /^ca-pub-\d{16}$/.test(settings.adsClientId);
-  const clientId = community.adsEnabled && adsReady ? settings.adsClientId : "";
-  const topSlot = community.adsEnabled ? community.adTopSlot || settings.adsTopSlot : "";
-  const inlineSlot = community.adsEnabled ? community.adInlineSlot || settings.adsArticleSlot : "";
   const houseText = community.adsEnabled ? community.houseAdText : "";
   const houseHref = community.adsEnabled ? community.houseAdHref : "";
   // One inline ad after every N messages (admin setting, default 20).
@@ -357,17 +354,11 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
                     <div className="my-2 flex justify-center px-2">
                       <div className="w-full max-w-sm">
                         {(() => {
-                          const ad = chatAdForSlot(sponsoredAds, chatAdSlot++);
+                          const ad = chatRotation.length ? chatRotation[chatAdSlot++ % chatRotation.length] : null;
                           return ad ? (
-                            <ChatSponsoredAd ad={ad} creative={chatAdCreative(db, ad)} />
+                            <ChatSponsoredAd ad={ad} />
                           ) : (
-                            <CommunityAd
-                              clientId={clientId}
-                              slotId={inlineSlot}
-                              houseText={houseText}
-                              houseHref={houseHref}
-                              variant="inline"
-                            />
+                            <AdSurface houseText={houseText} houseHref={houseHref} variant="inline" />
                           );
                         })()}
                       </div>
@@ -392,7 +383,7 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
 
         <div className="border-t border-[#d1d7db] bg-[#f0f2f5] px-2 pb-2 pt-2 sm:px-3">
           <div className="mx-auto mb-2 max-w-3xl">
-            <CommunityAd clientId={clientId} slotId={topSlot} houseText={houseText} houseHref={houseHref} />
+            <AdSurface ad={topChatAd} houseText={houseText} houseHref={houseHref} />
           </div>
           {community.enabled ? (
             ban ? (

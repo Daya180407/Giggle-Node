@@ -33,11 +33,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     { id: "budget", question: "What is your monthly budget?" },
     { id: "level", question: "How experienced are you with AI tools?" },
   ],
-  adsEnabled: false,
-  adsClientId: "",
-  adsTopSlot: "",
-  adsSidebarSlot: "",
-  adsArticleSlot: "",
+  adSurfaces: { homeTop: true, aiSidebar: true, blogInline: true },
+  adHouseText: "",
+  adHouseHref: "/sponsor",
   supportEmail: "hello@gigglenode.com",
   notificationsAuto: true,
   community: {
@@ -50,8 +48,6 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     maxMessageLength: 600,
     maxPerHour: 30,
     adsEnabled: true,
-    adTopSlot: "",
-    adInlineSlot: "",
     adEvery: 20,
     houseAdText: "Advertise here — reach people comparing AI tools.",
     houseAdHref: "/contact",
@@ -131,9 +127,32 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   updatedBy: null,
 };
 
+/**
+ * Drops settings left over from the removed AdSense integration.
+ *
+ * An older document still carries `adsEnabled`, the ad slot ids and the community
+ * slot overrides. Nothing reads them any more; removing them on read means a
+ * stale export or a re-save cannot bring the third-party tags back.
+ */
+function withoutLegacyAdSettings(value: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...value };
+  for (const key of ["adsEnabled", "adsClientId", "adsTopSlot", "adsSidebarSlot", "adsArticleSlot"]) {
+    delete copy[key];
+  }
+  if (copy.community && typeof copy.community === "object") {
+    const community = { ...(copy.community as Record<string, unknown>) };
+    delete community.adTopSlot;
+    delete community.adInlineSlot;
+    copy.community = community;
+  }
+  return copy;
+}
+
 /** Arrays are merged so a saved settings object cannot drop a newer control group. */
 export function getSiteSettings(db: DB): SiteSettings {
-  const saved = db.settings ?? ({} as Partial<SiteSettings>);
+  const saved = withoutLegacyAdSettings(
+    (db.settings ?? {}) as unknown as Record<string, unknown>,
+  ) as Partial<SiteSettings>;
   const email = saved.email ?? DEFAULT_SITE_SETTINGS.email;
   const templates = email.templates ?? DEFAULT_SITE_SETTINGS.email.templates;
   return {
@@ -170,6 +189,7 @@ export function getSiteSettings(db: DB): SiteSettings {
       // INR; reading them as dollars keeps every page on the converted format.
       currency: "USD",
     },
+    adSurfaces: { ...DEFAULT_SITE_SETTINGS.adSurfaces, ...(saved.adSurfaces ?? {}) },
     payments: {
       ...DEFAULT_PAYMENT_SETTINGS,
       ...(saved.payments ?? {}),

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import AdSlot from "@/components/AdSlot";
+import AdSurface from "@/components/AdSurface";
+import { serveAd } from "@/lib/adfill";
 import AiCard from "@/components/AiCard";
 import PostBody from "@/components/PostBody";
 import ShareButton from "@/components/ShareButton";
@@ -38,6 +39,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PostPage({ params }: Props) {
   const { slug } = await params;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
+  // Fill chain for the in-article slot: paid campaign → house ad → collapse.
+  const articleAd = await serveAd(db, "blog-inline");
   const post = publishedPosts(db).find((p) => p.slug === slug);
   if (!post) notFound();
 
@@ -130,9 +133,14 @@ export default async function PostPage({ params }: Props) {
           )}
         </div>
 
-        {settings.adsEnabled && settings.adsClientId && settings.adsArticleSlot ? (
+        {settings.adSurfaces.blogInline && (articleAd || settings.adHouseText) ? (
           <div className="mt-6">
-            <AdSlot clientId={settings.adsClientId} slotId={settings.adsArticleSlot} variant="inline" />
+            <AdSurface
+              ad={articleAd}
+              houseText={settings.adHouseText}
+              houseHref={settings.adHouseHref}
+              variant="inline"
+            />
           </div>
         ) : null}
       </article>

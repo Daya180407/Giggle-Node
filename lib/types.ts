@@ -904,11 +904,9 @@ export type CommunitySettings = {
   maxPerHour: number;
   /** manual, non-popup ads above the composer and between messages */
   adsEnabled: boolean;
-  adTopSlot: string;
-  adInlineSlot: string;
   /** an inline ad is shown after this many messages */
   adEvery: number;
-  /** house ad shown when no AdSense slot is configured */
+  /** house ad shown when the fill chain has no paid campaign for this surface */
   houseAdText: string;
   houseAdHref: string;
 };
@@ -1277,11 +1275,11 @@ export type SiteSettings = {
   /** default tools shown on /compare */
   compareAiIds: string[];
   quizQuestions: QuizQuestion[];
-  adsEnabled: boolean;
-  adsClientId: string;
-  adsTopSlot: string;
-  adsSidebarSlot: string;
-  adsArticleSlot: string;
+  /** which page surfaces may carry a paid or house ad; off collapses the surface */
+  adSurfaces: { homeTop: boolean; aiSidebar: boolean; blogInline: boolean };
+  /** house ad shown when the fill chain has no paid campaign for a surface */
+  adHouseText: string;
+  adHouseHref: string;
   supportEmail: string;
   /** push an in-app notification when a new AI or published post goes live */
   notificationsAuto: boolean;

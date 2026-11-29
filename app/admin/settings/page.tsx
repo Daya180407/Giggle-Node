@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { changePasswordAction, saveSettingsAction } from "@/app/actions";
 import BrandImageField from "@/components/admin/BrandImageField";
+import { AdminSetting, AdminToggle } from "@/components/admin/SettingHelp";
 import { catalogueLogos } from "@/lib/media";
 import { requireAreaPage } from "@/lib/permissions";
 import { getSiteSettings } from "@/lib/settings";
@@ -248,98 +249,97 @@ export default async function AdminSettingsPage({
         <section className="card p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold">Google AdSense / Google Ads</h3>
+              <h3 className="text-sm font-bold">Ad surfaces</h3>
               <p className="text-xs text-muted">
-                Manual display ads only — no pop-ups, anchor or vignette ads. Each placement is opt-in.
+                First-party inventory only: a paid campaign fills the surface, otherwise your own house ad. Nothing is
+                loaded from an outside ad network.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className={`chip ${settings.adsEnabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                {settings.adsEnabled ? "Ads active" : "Ads off"}
-              </span>
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                <input
-                  type="checkbox"
-                  name="adsEnabled"
-                  defaultChecked={settings.adsEnabled}
-                  className="h-4 w-4 accent-indigo-600"
-                />
-                Enable ads
-              </label>
-            </div>
+            <span className="chip bg-slate-100 text-slate-600">Fill chain</span>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label className="label" htmlFor="adsClientId">
-                AdSense publisher ID
-              </label>
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            <AdminToggle
+              name="adSurfaceHomeTop"
+              label="Homepage top"
+              detail="Banner between the hero and the rankings."
+              defaultChecked={settings.adSurfaces.homeTop}
+              help={{
+                what: "Allows a paid campaign or the house ad to render above the homepage rankings.",
+                setup: "Leave it on once at least one campaign or a house ad exists; otherwise the surface collapses.",
+                when: "Turn it off for a launch, a sale page or any layout where the banner would push content down.",
+              }}
+            />
+            <AdminToggle
+              name="adSurfaceAiSidebar"
+              label="AI page sidebar"
+              detail="Square card in the tool page sidebar."
+              defaultChecked={settings.adSurfaces.aiSidebar}
+              help={{
+                what: "Allows a sponsored placement to render in the sidebar of every AI tool page.",
+                setup: "Only list placements booked on the All AI list are eligible here.",
+                when: "Turn it off if the sidebar is crowded with comparison widgets.",
+              }}
+            />
+            <AdminToggle
+              name="adSurfaceBlogInline"
+              label="Blog in-article"
+              detail="Inline card inside a published post."
+              defaultChecked={settings.adSurfaces.blogInline}
+              help={{
+                what: "Allows a paid campaign or house ad inside an article body.",
+                setup: "Needs at least one campaign with budget left, or a house ad.",
+                when: "Turn it off for sensitive posts where an ad would hurt the read.",
+              }}
+            />
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <AdminSetting
+              id="adHouseText"
+              label="House ad text"
+              help={{
+                what: "The line shown when no paid campaign is eligible for a surface.",
+                setup: "Write a short benefit line, for example “Put your AI tool here”.",
+                when: "Whenever you want to promote a different internal page; leave it empty to collapse instead.",
+              }}
+            >
               <input
-                id="adsClientId"
-                name="adsClientId"
-                defaultValue={settings.adsClientId}
+                id="adHouseText"
+                name="adHouseText"
+                defaultValue={settings.adHouseText}
                 className="field"
-                maxLength={40}
-                placeholder="ca-pub-1234567890123456"
-                spellCheck={false}
+                maxLength={140}
+                placeholder="Put your AI tool in front of 10,000 buyers"
               />
-              <p className="mt-1 text-[11px] text-muted">
-                Public publisher ID from AdSense → Account → Settings. It is not a private API key.
-              </p>
-            </div>
-            <div>
-              <label className="label" htmlFor="adsTopSlot">
-                Homepage top banner slot
-              </label>
+            </AdminSetting>
+            <AdminSetting
+              id="adHouseHref"
+              label="House ad link"
+              help={{
+                what: "Where the house ad sends the visitor, as a site path or an https link.",
+                setup: "Use /sponsor to sell the space, or any internal page you want to promote.",
+                when: "With every new internal campaign.",
+              }}
+            >
               <input
-                id="adsTopSlot"
-                name="adsTopSlot"
-                defaultValue={settings.adsTopSlot}
+                id="adHouseHref"
+                name="adHouseHref"
+                defaultValue={settings.adHouseHref}
                 className="field"
-                maxLength={20}
-                placeholder="1234567890"
-                inputMode="numeric"
+                maxLength={200}
+                placeholder="/sponsor"
               />
-            </div>
-            <div>
-              <label className="label" htmlFor="adsSidebarSlot">
-                AI page sidebar slot
-              </label>
-              <input
-                id="adsSidebarSlot"
-                name="adsSidebarSlot"
-                defaultValue={settings.adsSidebarSlot}
-                className="field"
-                maxLength={20}
-                placeholder="1234567890"
-                inputMode="numeric"
-              />
-            </div>
-            <div>
-              <label className="label" htmlFor="adsArticleSlot">
-                Blog in-article slot
-              </label>
-              <input
-                id="adsArticleSlot"
-                name="adsArticleSlot"
-                defaultValue={settings.adsArticleSlot}
-                className="field"
-                maxLength={20}
-                placeholder="1234567890"
-                inputMode="numeric"
-              />
-            </div>
+            </AdminSetting>
           </div>
           <div className="mt-3 rounded-xl border border-line bg-slate-50/70 p-3 text-[11px] leading-relaxed text-slate-600">
-            <p className="font-semibold text-slate-700">How to get these IDs</p>
+            <p className="font-semibold text-slate-700">How a surface is filled</p>
             <p className="mt-1">
-              Get your site approved in Google AdSense, create three <strong>Display ad units</strong> (homepage top,
-              AI sidebar, blog in-article), then paste the publisher ID and each slot ID here. Empty slot = that placement
-              stays hidden. <code>/ads.txt</code> is generated automatically from the publisher ID.
+              An approved campaign that is inside its dates, under its bought impressions and inside its delivery pace
+              wins the surface. When nothing is eligible the house ad shows; when that is empty too the surface
+              collapses instead of leaving a gap. Community rooms have their own switch below.
             </p>
             <p className="mt-1 text-muted">
-              Ads never appear in the admin panel, login or checkout-style flows. Keep auto ads / vignettes disabled in
-              AdSense to preserve the no-popup experience. For EEA/UK traffic, enable a Google-certified consent message
-              in AdSense before turning ads on.
+              Impressions and clicks are recorded per campaign in the site database, which is what stops a campaign at
+              its bought views. Ads never appear in the admin panel, login or checkout-style flows.
             </p>
           </div>
         </section>
@@ -532,34 +532,6 @@ export default async function AdminSettingsPage({
             </div>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="label" htmlFor="communityAdTopSlot">
-                  Slot above the chatbox
-                </label>
-                <input
-                  id="communityAdTopSlot"
-                  name="communityAdTopSlot"
-                  defaultValue={settings.community.adTopSlot}
-                  className="field"
-                  maxLength={20}
-                  placeholder="1234567890"
-                  inputMode="numeric"
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="communityAdInlineSlot">
-                  Slot between messages
-                </label>
-                <input
-                  id="communityAdInlineSlot"
-                  name="communityAdInlineSlot"
-                  defaultValue={settings.community.adInlineSlot}
-                  className="field"
-                  maxLength={20}
-                  placeholder="1234567890"
-                  inputMode="numeric"
-                />
-              </div>
-              <div>
                 <label className="label" htmlFor="communityAdEvery">
                   Inline ad every N messages
                 </label>
@@ -600,9 +572,9 @@ export default async function AdminSettingsPage({
               </div>
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-muted">
-              Uses the AdSense publisher ID above. An empty community slot falls back to the matching site slot; if no
-              ad unit is ready, the house ad is shown instead. Everything stays inline, so the chat never gets a popup,
-              overlay or interstitial.
+              A paid chat campaign fills the banner and the in-chat card; when none is eligible the house ad below is
+              shown, and when that is empty the surface collapses. Everything stays inline, so the chat never gets a
+              popup, overlay or interstitial.
             </p>
           </div>
         </section>

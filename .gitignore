@@ -19,3 +19,4 @@ dev.log
 server.log
 server.pid
 .test-build/
+.test-ads/

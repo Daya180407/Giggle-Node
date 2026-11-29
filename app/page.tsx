@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import AdSlot from "@/components/AdSlot";
+import AdSurface from "@/components/AdSurface";
+import { serveAd } from "@/lib/adfill";
 import AdTrackerView from "@/components/AdTrackerView";
 import AiCard from "@/components/AiCard";
 import AnimatedStats, { type HomeStat } from "@/components/AnimatedStats";
@@ -70,6 +71,8 @@ export default async function HomePage({
 }) {
   const { pricingReport } = await searchParams;
   const [db, user, cookieStore] = await Promise.all([readDb(), getCurrentUser(), cookies()]);
+  // Fill chain: eligible paid campaign → house ad → collapse.
+  const homeAd = await serveAd(db, "home-top");
   const settings = getSiteSettings(db);
   // Guests vote once per network; the cookie only remembers which option they picked.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);
@@ -463,9 +466,9 @@ export default async function HomePage({
         </Link>
       </section>
 
-      {settings.adsEnabled && settings.adsClientId && settings.adsTopSlot ? (
+      {settings.adSurfaces.homeTop && (homeAd || settings.adHouseText) ? (
         <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-          <AdSlot clientId={settings.adsClientId} slotId={settings.adsTopSlot} />
+          <AdSurface ad={homeAd} houseText={settings.adHouseText} houseHref={settings.adHouseHref} />
         </div>
       ) : null}
 
