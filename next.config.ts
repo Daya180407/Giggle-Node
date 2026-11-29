@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { siteAllowedOrigins } from "./lib/allowed-origins";
 
 const nextConfig: NextConfig = {
   images: { remotePatterns: [{ protocol: "https", hostname: "**" }] },
@@ -9,18 +10,18 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: {
       bodySizeLimit: "12mb",
-      // The cloud preview proxy forwards to 127.0.0.1 and keeps the public host
-      // in the Origin header; allow that host for local dev server actions.
-      allowedOrigins: [
-        ...(process.env.NEXT_DEV_ALLOWED_ORIGIN ? [process.env.NEXT_DEV_ALLOWED_ORIGIN] : []),
-      ],
+      // A proxy that forwards to an internal address but keeps the public host in
+      // `Origin` looks cross-site to Next. These are the hosts we trust for that
+      // mismatch: the site's own domains plus whatever the deployment declares in
+      // SITE_ALLOWED_ORIGINS / NEXT_PUBLIC_SITE_URL / APP_ORIGIN /
+      // NEXT_DEV_ALLOWED_ORIGIN. Everything else is still rejected.
+      allowedOrigins: siteAllowedOrigins(),
     },
   },
   // Allows the cloud preview host to load dev assets in this workspace. The
   // hostname changes between preview sessions, so pass the current one in
   // NEXT_DEV_ALLOWED_ORIGIN when starting `next dev` in the cloud.
   allowedDevOrigins: [
-    "pv-aa990e4b1d64-99c7cced-6f31-485d-9aed-3f541ed65932.style.dev",
     ...(process.env.NEXT_DEV_ALLOWED_ORIGIN ? [process.env.NEXT_DEV_ALLOWED_ORIGIN] : []),
   ],
 };
