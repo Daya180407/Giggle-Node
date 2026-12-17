@@ -68,7 +68,7 @@ export default async function AdminAppPricingPage({
         <section className="card p-4">
           <h3 className="text-sm font-bold">Plans &amp; pricing</h3>
           <p className="mt-1 text-xs text-muted">
-            Add app-specific plans here. If left empty, the linked AI's plans are used.
+            Add app-specific plans here. If left empty, the linked AI&apos;s plans are used.
           </p>
           <form action={saveAppPricingAction} className="mt-3 space-y-3">
             <input type="hidden" name="slug" value={entry.slug} />

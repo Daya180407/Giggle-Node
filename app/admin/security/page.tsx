@@ -19,7 +19,7 @@ export default async function AdminSecurityPage({
   const security = getSiteSettings(db).security;
   const callbackUrl = await googleCallbackUrl();
   const currentIp = await requestIp();
-  const dayAgo = Date.now() - 86400000;
+  const dayAgo = Date.now() - 86400000; // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
   const recent = new Map<string, number>();
   for (const event of db.rateEvents) {
     if (+new Date(event.at) < dayAgo) continue;

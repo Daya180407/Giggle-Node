@@ -68,38 +68,36 @@ function ResultActions({ card, back }: { card: Card; back: string }) {
 }
 
 export default function AiSearchResults({ query }: { query: string }) {
-  const [data, setData] = useState<Payload | null>(null);
-  const [loading, setLoading] = useState(query.trim().length >= 2);
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<{ query: string; data: Payload | null; failed: boolean }>({
+    query: "",
+    data: null,
+    failed: false,
+  });
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setData(null);
-      return;
-    }
+    if (trimmed.length < 2) return;
     const controller = new AbortController();
-    setLoading(true);
-    setFailed(false);
     fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as Payload;
       })
-      .then((payload) => setData(payload))
+      .then((payload) => setResult({ query: trimmed, data: payload, failed: false }))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setFailed(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        setResult({ query: trimmed, data: null, failed: true });
       });
     return () => controller.abort();
   }, [query]);
 
-  if (query.trim().length < 2) return null;
+  const trimmedQuery = query.trim();
+  if (trimmedQuery.length < 2) return null;
+  const ready = result.query === trimmedQuery;
+  const data = ready ? result.data : null;
+  const failed = ready && result.failed;
 
-  if (loading) {
+  if (!ready) {
     return (
       <div className="card mt-5 overflow-hidden p-5" aria-live="polite">
         <div className="flex items-center gap-2 text-sm font-semibold text-brand">

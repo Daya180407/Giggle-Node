@@ -144,7 +144,7 @@ export const USE_CASES: UseCase[] = [
 
 export const USE_CASE_MAP: Record<string, UseCase> = Object.fromEntries(USE_CASES.map((u) => [u.slug, u]));
 
-export function useCaseBySlug(slug: string): UseCase | undefined {
+export function findUseCaseBySlug(slug: string): UseCase | undefined {
   return USE_CASE_MAP[slug];
 }
 

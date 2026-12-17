@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { chargeChatAd, chatAdDailyCapped, chatAdLowBalance, chatAdTerms, isChatAdLive } from "@/lib/ads";
+import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { counters, recordImpression } from "@/lib/admetrics";
 import { isPlacementLive } from "@/lib/sponsors";
 import { getSiteSettings } from "@/lib/settings";
@@ -52,14 +53,15 @@ export async function POST(request: Request) {
           ad.lowBalanceNotifiedAt = now.toISOString();
           const terms = chatAdTerms(ad);
           const settings = getSiteSettings(db);
+          const rate = inrPerUsd(settings.appearance);
           queueEmail(db, settings.email, {
             to: ad.advertiserEmail,
             kind: "budget-alert",
             subject: `Budget low: ${ad.name} has ${Math.round((terms.remaining / Math.max(1, terms.budget)) * 100)}% left`,
             body:
               `Hi,\n\nYour chat campaign "${ad.name}" is running low on Ad Credits.\n\n` +
-              `Budget: ₹${terms.budget.toLocaleString("en-IN")}\n` +
-              `Left: ₹${terms.remaining.toLocaleString("en-IN")}\n\n` +
+              `Budget: ${formatConvertedMoney(terms.budget, "USD", rate)}\n` +
+              `Left: ${formatConvertedMoney(terms.remaining, "USD", rate)}\n\n` +
               `Add funds before the budget reaches zero to keep the same locked rates. Once it expires, restarting is a new booking at the new rates.\n\n` +
               `— ${settings.siteName || "GiggleNode"}`,
             force: true,

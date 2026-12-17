@@ -621,6 +621,8 @@ export type Rating = {
 export type ToolSubmission = {
   id: string;
   name: string;
+  /** uploaded logo (emoji, image data URL or SVG); falls back to ✦ for old rows */
+  logo?: string;
   website: string;
   category: CategorySlug;
   priceType: PriceType;
@@ -1311,10 +1313,12 @@ export type PollVote = {
   id: string;
   pollId: string;
   optionId: string;
-  /** null for a guest vote; guests are limited by ipHash instead */
+  /** null for a guest vote; one vote per device is enforced by deviceHash */
   userId: string | null;
-  /** hashed IP of a guest voter, so one network gets one vote per poll */
+  /** hashed IP of the voter (legacy fallback for old guest rows) */
   ipHash?: string | null;
+  /** hashed stable device cookie: one vote per device per poll */
+  deviceHash?: string | null;
   createdAt: string;
 };
 
@@ -1354,6 +1358,28 @@ export type SeoSettings = {
   clarityId: string;
 };
 
+/** Paid AI picks shelf: one booking placed in a row (1–3) and rotating slot (1–3). */
+export type PromoBooking = {
+  id: string;
+  aiId: string;
+  /** homepage row 1–3 */
+  row: 1 | 2 | 3;
+  /** rotating position inside the row 1–3 */
+  slot: 1 | 2 | 3;
+  /** first day the booking may show (YYYY-MM-DD); null = open-ended */
+  startsAt: string | null;
+  /** last day the booking may show (YYYY-MM-DD); null = open-ended */
+  endsAt: string | null;
+  /** price locked on the booking, in rupees */
+  amount: number;
+  /** payment status tracked by the admin */
+  paid: boolean;
+  /** off hides the booking without deleting it */
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+};
+
 export type SiteSettings = {
   announcementEnabled: boolean;
   announcementText: string;
@@ -1368,8 +1394,12 @@ export type SiteSettings = {
   allowSignups: boolean;
   allowRatings: boolean;
   showPromotions: boolean;
-  /** admin-picked tools for the homepage "Paid AI picks" shelf (AI ids, order kept); empty = the shelf stays hidden */
+  /** legacy admin-picked tools for the old Paid AI picks cards; migrated into promoBookings */
   promoAiIds: string[];
+  /** default price of one Paid AI picks shelf spot, in rupees */
+  promoSpotPrice: number;
+  /** paid bookings shown on the homepage shelf (3 rows × up to 3 rotating bookings) */
+  promoBookings: PromoBooking[];
   promoHeading: string;
   promoSubtitle: string;
   /** new reviews wait for moderator approval before they are public */

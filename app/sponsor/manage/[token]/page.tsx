@@ -16,7 +16,7 @@ import {
   walletBalance,
 } from "@/lib/ads";
 import { getCategories } from "@/lib/categories";
-import { displayCurrency, exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { displayCurrency, inrPerUsd } from "@/lib/currency";
 import { requestCountry } from "@/lib/payment-flow";
 import { getSiteSettings } from "@/lib/settings";
 import { allApps } from "@/lib/software";
@@ -75,7 +75,6 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
   const settings = getSiteSettings(db);
   const country = await requestCountry();
   const currency = displayCurrency(country, wantedCurrency);
-  const otherCurrency = currency === "INR" ? "USD" : "INR";
   const rate = inrPerUsd(settings.appearance);
   const minBudget = chatAdRates(db).minBudget;
   const kind = request.kind === "chat" ? "chat" : "placement";
@@ -182,7 +181,7 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
       {locked && kind === "chat" && chatAd ? (
         <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700">
           <strong>Budget over — this campaign has expired.</strong> The old rate no longer applies. Restart it below as a
-          new booking; the current rates will apply and the budget will come from your wallet balance (₹{walletTotal.toLocaleString("en-IN")}).
+          new booking; the current rates will apply and the budget will come from your wallet balance ({money(walletTotal, currency, rate)}).
         </div>
       ) : null}
       {error ? (
@@ -303,8 +302,8 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
           Analytics start as soon as the booking goes live.{" "}
           {kind === "chat"
             ? request.topUpAdId
-              ? `₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")} top-up will be added to your chat budget at the locked view and click rates once payment is confirmed.`
-              : `₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")} chat budget is reserved at ₹${Math.round(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")} per 1000 views + ₹${Math.round(request.clickRate ?? 0).toLocaleString("en-IN")} per click.`
+              ? `${money(request.budget ?? request.price ?? 0, currency, rate)} top-up will be added to your chat budget at the locked view and click rates once payment is confirmed.`
+              : `${money(request.budget ?? request.price ?? 0, currency, rate)} chat budget is reserved at ${money(request.viewRate ?? request.cpm ?? 0, currency, rate)} per 1000 views + ${money(request.clickRate ?? 0, currency, rate)} per click.`
             : `The card is reserved for ${request.days ?? 30} days from ${startDay}.`}
         </section>
       )}
@@ -348,8 +347,9 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
                 <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-semibold text-ink">Restart at the current rates</p>
                   <p className="text-[10.5px] leading-relaxed text-muted">
-                    New rates: {chatAdRates(db).viewRate} per 1000 views + {chatAdRates(db).clickRate} per click. The new
-                    budget is your wallet balance ({money(walletTotal, currency, rate)}). Minimum budget is ₹{minBudget.toLocaleString("en-IN")}.
+                    New rates: {money(chatAdRates(db).viewRate, currency, rate)} per 1000 views +{" "}
+                    {money(chatAdRates(db).clickRate, currency, rate)} per click. The new budget is your wallet balance ({" "}
+                    {money(walletTotal, currency, rate)}). Minimum budget is {money(minBudget, currency, rate)}.
                   </p>
                 </div>
                 <button className="btn btn-primary !py-2 text-xs">Restart (new rate)</button>
@@ -357,11 +357,12 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
             ) : (
               <form action={requestChatTopUpAction} className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-slate-50/60 p-3">
                 <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="currency" value="USD" />
                 <div>
                   <label className="label !text-[10px]" htmlFor="topUpAmount">
-                    Add budget (₹)
+                    Add budget (USD)
                   </label>
-                  <input id="topUpAmount" name="amount" type="number" min={1} max={100000000} step={1} defaultValue={1000} className="field !w-32 !py-1 text-xs" />
+                  <input id="topUpAmount" name="amount" type="number" min={1} max={1000000} step={1} defaultValue={10} className="field !w-32 !py-1 text-xs" />
                 </div>
                 <button className="btn btn-primary !py-2 text-xs">Add funds</button>
                 <p className="w-full text-[10.5px] leading-relaxed text-muted">
@@ -428,16 +429,12 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
           <div className="flex justify-between gap-2 border-b border-line py-1.5">
             <dt className="text-muted">Dates</dt>
             <dd className="font-semibold text-ink">
-              {startDay} → {request.until ?? (kind === "chat" ? "until views delivered" : "30 days")}
+              {startDay} → {request.until ?? (kind === "chat" ? "until views delivered" : `${request.days ?? 30} days`)}
             </dd>
           </div>
         </dl>
         <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-          Indian visitors see rupees; other countries see dollars at {exchangeRateLabel(rate)}. {" "}
-          <Link href={`/sponsor/manage/${token}?currency=${otherCurrency}`} className="font-semibold text-brand hover:underline">
-            Show in {otherCurrency}
-          </Link>
-          . The order is charged in INR; a card issuer converts at its live rate.
+          Prices are shown in US dollars. Your card issuer converts at its live rate at checkout.
         </p>
       </section>
 

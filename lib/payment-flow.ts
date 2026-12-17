@@ -38,10 +38,11 @@ export function sponsorPaymentDescription(
     const budget = Math.max(0, Math.round(request.budget ?? 0));
     const viewRate = Math.max(0, Math.round(request.viewRate ?? request.cpm ?? 0));
     const clickRate = Math.max(0, Math.round(request.clickRate ?? 0));
+    const rate = inrPerUsd(getSiteSettings(db).appearance);
     if (request.topUpAdId) {
-      return `${request.company} — ${request.targetName} · chat budget top-up · ₹${budget.toLocaleString("en-IN")}${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
+      return `${request.company} — ${request.targetName} · chat budget top-up · ${money(budget, "USD", rate)}${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
     }
-    return `${request.company} — ${request.targetName} · chat campaign · ₹${budget.toLocaleString("en-IN")} budget · ₹${viewRate.toLocaleString("en-IN")} per 1000 views + ₹${clickRate.toLocaleString("en-IN")} per click${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
+    return `${request.company} — ${request.targetName} · chat campaign · ${money(budget, "USD", rate)} budget · ${money(viewRate, "USD", rate)} per 1000 views + ${money(clickRate, "USD", rate)} per click${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
   }
   const names = new Map(getCategories(db).map((category) => [category.slug, category.name]));
   const listLabel = placementListLabel(request, (slug) => names.get(slug) ?? slug);
@@ -373,7 +374,7 @@ export async function completePayment(
   if (current.status === "paid") return { ok: true, payment: current, alreadyPaid: true };
 
   let mailId: string | null = null;
-  let method: "upi" | "card" | "manual" = options.method ?? (current.provider === "manual" ? "manual" : "card");
+  const method: "upi" | "card" | "manual" = options.method ?? (current.provider === "manual" ? "manual" : "card");
 
   const found = mutateDb((db) => {
     if (!Array.isArray(db.payments)) return false;

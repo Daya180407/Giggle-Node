@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import CheckoutPay from "@/components/CheckoutPay";
-import { exchangeRateLabel, formatConvertedMoney, inrPerUsd } from "@/lib/currency";
+import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { requestCountry } from "@/lib/payment-flow";
 import { paymentModes, publicPaymentConfig, upiAllowed } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
@@ -16,12 +16,6 @@ export const metadata: Metadata = {
   description: "Complete your sponsored placement booking.",
   robots: { index: false, follow: false },
 };
-
-function money(amount: number, currency: string): string {
-  return currency === "USD"
-    ? `$${Math.round(amount).toLocaleString("en-US")}`
-    : `₹${Math.round(amount).toLocaleString("en-IN")}`;
-}
 
 export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -58,9 +52,9 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             ? `${request.company} · ${
                 isChat
                   ? request.topUpAdId
-                    ? `chat budget top-up of ₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")}`
-                    : `₹${Math.round(request.budget ?? 0).toLocaleString("en-IN")} chat budget · ₹${Math.round(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")}/1000 views + ₹${Math.round(request.clickRate ?? 0).toLocaleString("en-IN")}/click`
-                  : "30-day sponsored placement"
+                    ? `chat budget top-up of ${formatConvertedMoney(request.budget ?? request.price ?? 0, "USD", rate)}`
+                    : `${formatConvertedMoney(request.budget ?? 0, "USD", rate)} chat budget · ${formatConvertedMoney(request.viewRate ?? request.cpm ?? 0, "USD", rate)}/1000 views + ${formatConvertedMoney(request.clickRate ?? 0, "USD", rate)}/click`
+                  : `${request.days ?? 30}-day sponsored placement`
               }`
             : "Sponsored placement"}{" "}
           on {settings.siteName}.
@@ -93,17 +87,14 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
           </div>
           <div className="flex items-center justify-between gap-3 py-3">
             <dt className="text-sm font-bold text-ink">Total due</dt>
-            <dd className="text-lg font-extrabold text-ink">{money(payment.amount, payment.currency)}</dd>
+            <dd className="text-lg font-extrabold text-ink">{formatConvertedMoney(payment.amount, "USD", rate)}</dd>
           </div>
         </dl>
 
-        {payment.currency === "INR" && settings.appearance.currency === "USD" ? (
-          <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-            About {formatConvertedMoney(payment.amount, "USD", rate, true)} at {exchangeRateLabel(rate)}. Razorpay
-            collects rupees from this order and your card issuer converts to your own currency at its live rate, so the
-            final statement amount can differ slightly.
-          </p>
-        ) : null}
+        <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+          Prices are shown in US dollars. Your card issuer converts at its live rate at checkout, so the final statement
+          amount can differ slightly.
+        </p>
 
         {modes.some((mode) => mode !== "manual") ? (
           <CheckoutPay
@@ -125,6 +116,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             siteName={settings.siteName}
             upiAvailable={upiAvailable}
             country={country}
+            displayAmount={formatConvertedMoney(payment.amount, "USD", rate)}
           />
         ) : (
           <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">

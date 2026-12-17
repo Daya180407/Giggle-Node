@@ -15,7 +15,6 @@ import { requireAreaPage } from "@/lib/permissions";
 import {
   cashfreeConfigured,
   cashfreeEnabled,
-  formatPaymentMoney,
   maskSecret,
   onlinePaymentsEnabled,
   PAYMENT_STATUS_LABELS,
@@ -25,6 +24,7 @@ import {
   razorpayConfigured,
   REFUND_STATUS_LABELS,
 } from "@/lib/payments";
+import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { getSiteSettings } from "@/lib/settings";
 import { refreshDb } from "@/lib/store";
 import type { PaymentStatus } from "@/lib/types";
@@ -66,6 +66,8 @@ export default async function AdminPaymentsPage({
   const { saved, paid, error } = await searchParams;
   const db = await refreshDb(2000);
   const settings = getSiteSettings(db);
+  const rate = inrPerUsd(settings.appearance);
+  const usd = (amount: number) => formatConvertedMoney(amount, "USD", rate);
   const payments = settings.payments;
   const cashfree = payments.cashfree;
   const totals = paymentTotals(db.payments ?? []);
@@ -142,9 +144,9 @@ export default async function AdminPaymentsPage({
 
       <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "Collected (all time)", value: formatPaymentMoney(totals.paidTotal, payments.currency), hint: `${totals.paidCount} paid orders` },
-          { label: "This month", value: formatPaymentMoney(totals.monthTotal, payments.currency), hint: `${totals.monthCount} paid this month` },
-          { label: "Awaiting payment", value: formatPaymentMoney(totals.openTotal, payments.currency), hint: `${totals.openCount} open orders` },
+          { label: "Collected (all time)", value: usd(totals.paidTotal), hint: `${totals.paidCount} paid orders` },
+          { label: "This month", value: usd(totals.monthTotal), hint: `${totals.monthCount} paid this month` },
+          { label: "Awaiting payment", value: usd(totals.openTotal), hint: `${totals.openCount} open orders` },
           { label: "Refunds to handle", value: String(refundQueue.length), hint: "Queued, failed or manual" },
         ].map((card) => (
           <div key={card.label} className="card p-3.5">
@@ -564,7 +566,7 @@ export default async function AdminPaymentsPage({
               defaultChecked={cashfree.absorbFee}
               help={{
                 what: "Keeps the refund promise simple: the undelivered amount, nothing deducted.",
-                setup: "Recommended on; the fee on a cancellation is a few rupees.",
+                setup: "Recommended on; the cancellation fee is small.",
                 when: "Turn it off only if cancellations become frequent enough to matter.",
               }}
             />
@@ -623,7 +625,7 @@ export default async function AdminPaymentsPage({
                       {payment.customerName} · {payment.description}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-600">
-                      Refund {formatPaymentMoney(payment.refund!.amount, payment.refund!.currency)} via{" "}
+                      Refund {usd(payment.refund!.amount)} via{" "}
                       {providerLabel(payment.refund!.provider)} · {REFUND_STATUS_LABELS[payment.refund!.status]}
                       {payment.refund!.error ? ` · ${payment.refund!.error.slice(0, 120)}` : ""}
                     </p>
@@ -700,11 +702,11 @@ export default async function AdminPaymentsPage({
                       </a>
                     </td>
                     <td className="py-2 pr-3 font-semibold text-ink">
-                      {formatPaymentMoney(payment.amount, payment.currency)}
+                      {usd(payment.amount)}
                       {payment.refund ? (
                         <span className="block text-[10px] font-medium text-sky-700">
                           {REFUND_STATUS_LABELS[payment.refund.status]}{" "}
-                          {formatPaymentMoney(payment.refund.amount, payment.refund.currency)}
+                          {usd(payment.refund.amount)}
                         </span>
                       ) : null}
                     </td>

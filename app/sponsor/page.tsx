@@ -3,7 +3,7 @@ import Link from "next/link";
 import SponsorRequestForm from "@/components/SponsorRequestForm";
 import { getCategories } from "@/lib/categories";
 import { chatAdRates } from "@/lib/ads";
-import { displayCurrency, exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { displayCurrency, inrPerUsd } from "@/lib/currency";
 import { requestCountry } from "@/lib/payment-flow";
 import { onlinePaymentsEnabled } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
@@ -29,15 +29,15 @@ export const metadata: Metadata = {
 export default async function SponsorPage({
   searchParams,
 }: {
-  searchParams: Promise<{ currency?: string }>;
+  searchParams: Promise<{ currency?: string; ai?: string; target?: string }>;
 }) {
-  const { currency: wantedCurrency } = await searchParams;
+  const { currency: wantedCurrency, ai: wantedAi, target: wantedTarget } = await searchParams;
   const db = readDb();
   const settings = getSiteSettings(db);
   const online = onlinePaymentsEnabled(settings.payments);
   const bookingsOpen = settings.slotBookingOpen;
   const chatBookingOpen = settings.chatAdsBookingOpen;
-  // Indian visitors see rupee prices; the rest of the world sees dollars.
+  // Public prices are always shown in USD; internal ledger amounts stay INR.
   const country = await requestCountry();
   const currency = displayCurrency(country, wantedCurrency);
   const rate = inrPerUsd(settings.appearance);
@@ -45,8 +45,6 @@ export default async function SponsorPage({
   const availability = sponsorSlotAvailabilityMap(db);
   const chatRates = chatAdRates(db);
   const cpm = chatRates.viewRate;
-  const otherCurrency = currency === "INR" ? "USD" : "INR";
-  const toggleHref = (next: string) => `/sponsor?currency=${next}#request`;
   const categories = getCategories(db);
   // Every category has its own top-3 price (fallback: the shared top-3 price).
   const categoryPrices = Object.fromEntries(categories.map((category) => [category.slug, sponsorCategoryPrice(db, category.slug)]));
@@ -62,6 +60,14 @@ export default async function SponsorPage({
   const apps = allApps(db.customApps)
     .map((app) => ({ slug: app.slug, name: app.name, kind: app.kind }))
     .sort((a, b) => a.name.localeCompare(b.name));
+  const requestedAi = String(wantedAi ?? "").trim();
+  const requestedTarget = String(wantedTarget ?? "").trim();
+  const initialTarget =
+    requestedAi && ais.some((ai) => ai.id === requestedAi)
+      ? `ai:${requestedAi}`
+      : requestedTarget && (ais.some((ai) => `ai:${ai.id}` === requestedTarget) || apps.some((app) => `app:${app.slug}` === requestedTarget))
+        ? requestedTarget
+        : undefined;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
@@ -85,9 +91,6 @@ export default async function SponsorPage({
           {!chatBookingOpen ? (
             <span className="chip bg-amber-50 text-amber-800">Chat bookings paused</span>
           ) : null}
-          <Link href={toggleHref(otherCurrency)} className="chip bg-slate-100 text-slate-600 hover:text-brand">
-            Show prices in {otherCurrency === "INR" ? "₹ INR" : "$ USD"} ↺
-          </Link>
         </div>
       </header>
 
@@ -115,8 +118,7 @@ export default async function SponsorPage({
             <h2 className="display mt-1 text-xl text-ink sm:text-2xl">Where you can appear</h2>
           </div>
           <span className="text-[11px] text-muted">
-            {bookingsOpen ? "30 days" : "List prices shown for when bookings reopen"} · shown in {currency === "INR" ? "INR" : "USD"} at{" "}
-            {exchangeRateLabel(rate)}
+            {bookingsOpen ? "Per month · 1, 3, 6 or 12 months" : "List prices per month for when bookings reopen"} · shown in USD
           </span>
         </div>
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -131,7 +133,7 @@ export default async function SponsorPage({
               <p className="mt-1 text-sm font-bold text-ink">{slot.short}</p>
               <p className="mt-2 text-xl font-extrabold text-ink">
                 {money(prices[slot.key], currency, rate)}
-                <span className="ml-1 text-[10px] font-normal text-muted">/ 30 days</span>
+                <span className="ml-1 text-[10px] font-normal text-muted">/ month</span>
               </p>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">{slot.blurb}</p>
             </div>
@@ -144,7 +146,7 @@ export default async function SponsorPage({
               <p className="eyebrow">Category sponsorships</p>
               <h3 className="display mt-1 text-base text-ink">Top-3 podium price per category</h3>
             </div>
-            <span className="text-[11px] text-muted">30 days · all categories</span>
+            <span className="text-[11px] text-muted">Per month · all categories</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {categories.map((category) => (
@@ -154,14 +156,15 @@ export default async function SponsorPage({
                 </p>
                 <p className="mt-0.5 text-sm font-extrabold text-ink">
                   {money(categoryPrices[category.slug] ?? prices.top3, currency, rate)}
+                  <span className="ml-1 text-[10px] font-normal text-muted">/ month</span>
                 </p>
               </div>
             ))}
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-            A category podium books the extra card right after that category&apos;s champion. Prices are set in rupees
-            and converted to dollars at {exchangeRateLabel(rate)}; Razorpay charges in INR and your bank converts at
-            its own live rate at checkout.
+            A category podium books the extra card right after that category&apos;s champion. List prices are per month.
+            Book 3 months for 2% off, 6 months for 5% off or 12 months for 10% off — the discount is applied when you
+            choose the booking length in the form. Your card issuer converts at its live rate at checkout.
           </p>
         </div>
       </section>
@@ -214,6 +217,7 @@ export default async function SponsorPage({
             availability={availability}
             online={online}
             bookingsOpen={bookingsOpen}
+            initialTarget={initialTarget}
           />
         </div>
 

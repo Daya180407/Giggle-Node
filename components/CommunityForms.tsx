@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import LogoField from "@/components/admin/LogoField";
 import {
   claimListingAction,
   replyToReviewAction,
@@ -24,9 +25,13 @@ function ErrorLine({ state }: { state: ActionState }) {
 /** Public "suggest a tool" form — the entry point of the moderation queue. */
 export function SubmitToolForm({
   categories,
+  defaultName = "",
+  userName = "",
   defaultEmail = "",
 }: {
   categories: { slug: string; name: string; emoji: string }[];
+  defaultName?: string;
+  userName?: string;
   defaultEmail?: string;
 }) {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(submitToolAction, { ok: false });
@@ -52,8 +57,19 @@ export function SubmitToolForm({
         <label className="label" htmlFor="sub-name">
           Tool name
         </label>
-        <input id="sub-name" name="name" required minLength={2} maxLength={80} className="field" placeholder="e.g. Runway" />
+        <input
+          id="sub-name"
+          name="name"
+          required
+          minLength={2}
+          maxLength={80}
+          defaultValue={defaultName}
+          className="field"
+          placeholder="e.g. Runway"
+        />
       </div>
+
+      <LogoField defaultValue="🤖" media={[]} showLibrary={false} label="AI logo" />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -111,39 +127,17 @@ export function SubmitToolForm({
         />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="sub-person">
-            Your name
-          </label>
-          <input id="sub-person" name="submitterName" maxLength={80} className="field" placeholder="Optional" />
-        </div>
-        <div>
-          <label className="label" htmlFor="sub-email">
-            Your email
-          </label>
-          <input
-            id="sub-email"
-            name="submitterEmail"
-            type="email"
-            required
-            defaultValue={defaultEmail}
-            className="field"
-            placeholder="you@example.com"
-          />
-        </div>
-      </div>
-
-      <p className="text-[11px] leading-relaxed text-muted">
-        Every suggestion is reviewed by an editor before it appears. We check pricing, the official website and whether
-        the tool is actually useful — this is why the rankings stay trustworthy.
+      <p className="rounded-lg border border-line bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+        Submitting as <strong className="text-ink">{userName || "signed-in user"}</strong>
+        {defaultEmail ? ` · ${defaultEmail}` : ""}. Every suggestion needs admin approval and goes live only after an
+        admin approves it. We check pricing, the official website and whether the tool is actually useful.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <button disabled={pending} className="btn btn-primary disabled:opacity-50">
-          {pending ? "Sending…" : "Submit for review"}
+          {pending ? "Sending…" : "Submit for admin approval"}
         </button>
-        <span className="text-[11px] text-muted">Free, no account needed.</span>
+        <span className="text-[11px] text-muted">Not live until an admin approves it.</span>
       </div>
       <ErrorLine state={state} />
     </form>

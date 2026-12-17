@@ -3,6 +3,19 @@ import { defineCloudflareConfig } from "@opennextjs/cloudflare";
 import r2 from "@opennextjs/cloudflare/overrides/incremental-cache/r2-incremental-cache";
 import queue from "@opennextjs/cloudflare/overrides/queue/do-queue";
 import tags from "@opennextjs/cloudflare/overrides/tag-cache/do-sharded-tag-cache";
-const user: Record<string, any> = {};
-const managed = defineCloudflareConfig({incrementalCache:r2,queue,tagCache:tags({baseShardSize:4})});
-export default {...user,...managed,default:{...user.default,...managed.default},cloudflare:{...user.cloudflare,...managed.cloudflare}};
+
+type OpenNextUserConfig = Record<string, unknown> & {
+  default?: Record<string, unknown>;
+  cloudflare?: Record<string, unknown>;
+};
+
+const user: OpenNextUserConfig = {};
+const managed = defineCloudflareConfig({ incrementalCache: r2, queue, tagCache: tags({ baseShardSize: 4 }) });
+const config = {
+  ...user,
+  ...managed,
+  default: { ...user.default, ...managed.default },
+  cloudflare: { ...user.cloudflare, ...managed.cloudflare },
+};
+
+export default config;

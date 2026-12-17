@@ -16,16 +16,15 @@ export const DEFAULT_INR_PER_USD = 92;
  * Which currency a visitor sees. Indian visitors see rupees; everyone else sees
  * dollars converted at the admin rate. The ?currency= switch overrides detection.
  */
-export function displayCurrency(country: string | null | undefined, requested?: string | null): "INR" | "USD" {
-  const wanted = String(requested ?? "").trim().toUpperCase();
-  if (wanted === "INR" || wanted === "USD") return wanted;
-  return String(country ?? "").trim().toUpperCase() === "IN" ? "INR" : "USD";
+export function displayCurrency(_country: string | null | undefined, _requested?: string | null): "INR" | "USD" {
+  // The public site is global and always shows US dollars. Rupee amounts stay
+  // internal for the ledger and gateway; they are never shown in the UI.
+  return "USD";
 }
 
 /** Rounds a converted display price to a clean number for foreign visitors. */
-export function displayMoney(amountInr: number, currency: string, rate: number = DEFAULT_INR_PER_USD): string {
+export function displayMoney(amountInr: number, _currency: string, rate: number = DEFAULT_INR_PER_USD): string {
   const amount = Number.isFinite(Number(amountInr)) ? Math.max(0, Number(amountInr)) : 0;
-  if (currency !== "USD") return `₹${Math.round(amount).toLocaleString("en-IN")}`;
   const usd = usdFromInr(amount, rate);
   if (usd === 0) return "$0";
   // Whole dollars above $20, cents below, so quotes stay easy to read.
@@ -83,7 +82,7 @@ export function formatConvertedMoney(
   })}`;
 }
 
-/** A short "₹93/$1" label for admin panels and price notes. */
-export function exchangeRateLabel(rate: number): string {
-  return `₹${inrPerUsd(rate).toLocaleString("en-IN")}/$1`;
+/** A short USD label for admin panels and price notes. */
+export function exchangeRateLabel(_rate: number): string {
+  return "USD";
 }

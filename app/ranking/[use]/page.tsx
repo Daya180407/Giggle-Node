@@ -9,7 +9,7 @@ import { categoryName } from "@/lib/categories";
 import { formatVotes } from "@/lib/format";
 import { getCurrentUser } from "@/lib/auth";
 import { buildView } from "@/lib/rank";
-import { rankUseCase, relatedUseCases, useCaseBySlug, USE_CASES } from "@/lib/usecases";
+import { findUseCaseBySlug, rankUseCase, relatedUseCases, USE_CASES } from "@/lib/usecases";
 import { absoluteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
@@ -20,7 +20,7 @@ type Props = { params: Promise<{ use: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { use } = await params;
-  const found = useCaseBySlug(use);
+  const found = findUseCaseBySlug(use);
   if (!found) return { title: "Ranking not found" };
   const db = readDb();
   const settings = getSiteSettings(db);
@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function UseCaseRankingPage({ params }: Props) {
   const { use } = await params;
-  const useCase = useCaseBySlug(use);
+  const useCase = findUseCaseBySlug(use);
   if (!useCase) notFound();
 
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);

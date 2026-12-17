@@ -41,14 +41,13 @@ import {
   walletBalance,
 } from "@/lib/ads";
 import { categoryName, getCategories } from "@/lib/categories";
-import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { formatConvertedMoney } from "@/lib/currency";
 import { requireAreaPage } from "@/lib/permissions";
 import { buildView, rankedAis } from "@/lib/rank";
 import { getSiteSettings } from "@/lib/settings";
 import { allApps } from "@/lib/software";
 import {
   CANCELLATION_REASON_LABELS,
-  formatPaymentMoney,
   REFUND_STATUS_LABELS,
   refundQuoteForChat,
   refundQuoteForPlacement,
@@ -71,7 +70,7 @@ const ERRORS: Record<string, string> = {
   viewrate: "View rate must be between 0 and 100000.",
   clickrate: "Click rate must be between 0 and 100000.",
   minbudget: "Minimum budget must be at least 1.",
-  dailycap: "Daily cap must be 0 or a positive rupee amount.",
+  dailycap: "Daily cap must be 0 or a positive USD amount.",
   expired: "This campaign has expired. Add budget (restart at the new rate) or restart it; it cannot simply be resumed.",
   wallet: "Enter a valid advertiser email and a non-zero amount.",
   live: "Only an expired campaign can be restarted.",
@@ -95,9 +94,9 @@ export default async function AdminAdsPage({
   const { saved, error, why } = await searchParams;
   const db = readDb();
   const settings = getSiteSettings(db);
-  const currency = settings.appearance.currency;
-  const rate = inrPerUsd(settings.appearance);
-  const symbol = "₹";
+  const currency = "USD";
+  const rate = Number(settings.appearance?.usdRate) > 0 ? Number(settings.appearance.usdRate) : 92;
+  const toUsd = (value: number) => Math.round((value / Math.max(1, rate)) * 100) / 100;
   const cpm = chatAdCpm(db);
   const clickRate = chatAdClickRate(db);
   const minBudget = chatAdMinBudget(db);
@@ -210,7 +209,7 @@ export default async function AdminAdsPage({
           {summary.scheduled ? (
             <span className="chip bg-sky-50 text-sky-700">{summary.scheduled} scheduled</span>
           ) : null}
-          <span className="chip bg-slate-100 text-slate-600">{exchangeRateLabel(rate)}</span>
+          <span className="chip bg-slate-100 text-slate-600">USD</span>
           <Link href="/admin/sponsors" className="btn btn-ghost text-xs">
             List placements
           </Link>
@@ -330,29 +329,30 @@ export default async function AdminAdsPage({
             to new bookings; running campaigns keep their locked rates. 0 view rate = chat ads do not run.
           </p>
           <form action={saveChatAdRatesAction} className="mt-3 grid gap-2 sm:grid-cols-2">
+            <input type="hidden" name="currency" value="USD" />
             <div>
               <label className="label !text-[10px]" htmlFor="viewRate">
-                View rate (₹ per 1000 views)
+                View rate ($ per 1000 views)
               </label>
-              <input id="viewRate" name="viewRate" type="number" min={0} max={100000} defaultValue={cpm} className="field !py-1.5 text-xs" />
+              <input id="viewRate" name="viewRate" type="number" min={0} max={1000} step="0.01" defaultValue={toUsd(cpm)} className="field !py-1.5 text-xs" />
             </div>
             <div>
               <label className="label !text-[10px]" htmlFor="clickRate">
-                Click rate (₹ per click)
+                Click rate ($ per click)
               </label>
-              <input id="clickRate" name="clickRate" type="number" min={0} max={100000} defaultValue={clickRate} className="field !py-1.5 text-xs" />
+              <input id="clickRate" name="clickRate" type="number" min={0} max={1000} step="0.01" defaultValue={toUsd(clickRate)} className="field !py-1.5 text-xs" />
             </div>
             <div>
               <label className="label !text-[10px]" htmlFor="minBudget">
-                Minimum budget (₹)
+                Minimum budget ($)
               </label>
-              <input id="minBudget" name="minBudget" type="number" min={1} max={10000000} defaultValue={minBudget} className="field !py-1.5 text-xs" />
+              <input id="minBudget" name="minBudget" type="number" min={1} max={10000} step="0.01" defaultValue={toUsd(minBudget)} className="field !py-1.5 text-xs" />
             </div>
             <div>
               <label className="label !text-[10px]" htmlFor="dailyCap">
-                Default daily cap (₹, 0 = off)
+                Default daily cap ($, 0 = off)
               </label>
-              <input id="dailyCap" name="dailyCap" type="number" min={0} max={100000000} defaultValue={dailyCap} className="field !py-1.5 text-xs" />
+              <input id="dailyCap" name="dailyCap" type="number" min={0} max={10000} step="0.01" defaultValue={toUsd(dailyCap)} className="field !py-1.5 text-xs" />
             </div>
             <button className="btn btn-primary !py-2 text-xs sm:col-span-2">Save chat rates</button>
           </form>
@@ -435,8 +435,8 @@ export default async function AdminAdsPage({
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-ink">{request.company}</p>
                     <p className="truncate text-[11px] text-muted">
-                      {request.targetName} · {(request.viewsPurchased ?? 0).toLocaleString("en-IN")} views at ₹
-                      {(request.cpm ?? 0).toLocaleString("en-IN")} CPM · starts {request.startsAt}
+                      {request.targetName} · {(request.viewsPurchased ?? 0).toLocaleString("en-IN")} views at{" "}
+                      {money(request.cpm ?? 0, currency, rate)} CPM · starts {request.startsAt}
                     </p>
                   </div>
                   <div className="text-right">
@@ -530,9 +530,8 @@ export default async function AdminAdsPage({
             <h3 className="text-sm font-bold">How chat billing works</h3>
             <div className="mt-3 rounded-xl border border-line bg-slate-50/70 p-3 text-[11px] leading-relaxed text-slate-600">
               <p>
-                Current default rates: {symbol}{(cpm || 0).toLocaleString("en-IN")} per 1000 views and {symbol}
-                {(clickRate || 0).toLocaleString("en-IN")} per click. Minimum budget {symbol}
-                {(minBudget || 0).toLocaleString("en-IN")}.
+                Current default rates: {money(cpm || 0, currency, rate)} per 1000 views and{" "}
+                {money(clickRate || 0, currency, rate)} per click. Minimum budget {money(minBudget || 0, currency, rate)}.
               </p>
               <p className="mt-1">
                 A booking pays a prepaid budget. That budget goes into the advertiser&apos;s Ad Credits wallet (virtual
@@ -540,8 +539,7 @@ export default async function AdminAdsPage({
               </p>
               <p className="mt-1">
                 When the budget cannot pay for another view the campaign expires. Adding funds before that keeps the locked
-                rates; restarting after expiry is a new booking at the new rates. Prices are shown in {currency} at{" "}
-                {exchangeRateLabel(rate)} on the public site (Indian visitors see rupees, other countries see dollars).
+                rates; restarting after expiry is a new booking at the new rates. All public prices are shown in USD.
               </p>
             </div>
           </section>
@@ -692,13 +690,14 @@ export default async function AdminAdsPage({
                   </Link>
                   <form action={topUpChatAdAction} className="ml-auto flex items-center gap-1">
                     <input type="hidden" name="id" value={ad.id} />
+                    <input type="hidden" name="currency" value="USD" />
                     <input
                       name="amount"
                       type="number"
                       min={1}
-                      max={100000000}
-                      step={1}
-                      defaultValue={1000}
+                      max={1000000}
+                      step="0.01"
+                      defaultValue={10}
                       aria-label={`Budget to add to ${ad.name}`}
                       className="field !w-20 !py-1 text-xs"
                     />
@@ -808,9 +807,10 @@ export default async function AdminAdsPage({
             </div>
             <div>
               <label className="label !text-[10px]" htmlFor="walletAmount">
-                Amount (₹, negative removes)
+                Amount (USD, negative removes)
               </label>
-              <input id="walletAmount" name="amount" type="number" required step={1} className="field !py-1.5 text-xs" placeholder="1000" />
+              <input type="hidden" name="currency" value="USD" />
+              <input id="walletAmount" name="amount" type="number" required step="0.01" className="field !py-1.5 text-xs" placeholder="10" />
             </div>
             <div>
               <label className="label !text-[10px]" htmlFor="walletNote">
@@ -848,7 +848,7 @@ export default async function AdminAdsPage({
                   <p className="truncate text-sm font-bold text-ink">{row.name}</p>
                   <p className="truncate text-[11px] text-muted">{row.detail}</p>
                   <p className="text-[11px] text-slate-600">
-                    {row.delivered} · refund {formatPaymentMoney(row.refundAmount, row.currency)}
+                    {row.delivered} · refund {formatConvertedMoney(row.refundAmount, "USD", rate)}
                   </p>
                   {row.cancelled ? (
                     <p className="mt-0.5 text-[11px] font-semibold text-rose-700">Cancelled — {row.cancelReason}</p>

@@ -27,11 +27,14 @@ export default function ChatAdForm({
   /** rupees per US dollar, only used for the converted estimate */
   rate: number;
 }) {
+  const safeRate = Math.max(1, rate);
+  const toUsd = (value: number) => Math.round((value / safeRate) * 100) / 100;
+  const minBudgetUsd = Math.max(1, Math.ceil(minBudget / safeRate));
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
-  const [budget, setBudget] = useState(Math.max(500, minBudget));
-  const [viewRate, setViewRate] = useState(defaultCpm);
-  const [clickRate, setClickRate] = useState(defaultClickRate);
+  const [budget, setBudget] = useState(minBudgetUsd);
+  const [viewRate, setViewRate] = useState(toUsd(defaultCpm));
+  const [clickRate, setClickRate] = useState(toUsd(defaultClickRate));
   const [dailyCap, setDailyCap] = useState(0);
   const [headline, setHeadline] = useState("");
   const [body, setBody] = useState("");
@@ -43,6 +46,8 @@ export default function ChatAdForm({
       ? ais.map((ai) => ({ value: `ai:${ai.id}`, label: `${ai.name} · ${ai.categoryName}` }))
       : apps.map((app) => ({ value: `app:${app.slug}`, label: `${app.name} · ${app.kind}` }));
   const estimatedViews = viewRate > 0 ? Math.floor((Math.max(0, budget) / viewRate) * 1000) : 0;
+  const usdText = (value: number) =>
+    `$${Math.max(0, value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   function switchType(next: "ai" | "app") {
     setTargetType(next);
@@ -52,6 +57,7 @@ export default function ChatAdForm({
 
   return (
     <form action={saveChatAdAction} className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="currency" value="USD" />
       <div>
         <label className="label" htmlFor="chatAdName">
           Campaign / advertiser name
@@ -168,53 +174,55 @@ export default function ChatAdForm({
       </div>
       <div>
         <label className="label" htmlFor="chatAdBudget">
-          Budget (₹) — prepaid Ad Credits
+          Budget (USD) — prepaid Ad Credits
         </label>
         <input
           id="chatAdBudget"
           name="budget"
           type="number"
-          min={minBudget}
-          max={100000000}
-          step={1}
+          min={minBudgetUsd}
+          max={1000000}
+          step="0.01"
           value={budget}
           onChange={(event) => setBudget(Number(event.target.value) || 0)}
           className="field"
           required
         />
         <p className="mt-1 text-[11px] text-muted">
-          Minimum ₹{minBudget.toLocaleString("en-IN")}. Added to the wallet, then spent per view and per click.
+          Minimum {usdText(minBudgetUsd)}. Added to the wallet, then spent per view and per click.
         </p>
       </div>
       <div>
         <label className="label" htmlFor="chatAdViewRate">
-          View rate — price per 1000 views (₹)
+          View rate — price per 1000 views (USD)
         </label>
         <input
           id="chatAdViewRate"
           name="viewRate"
           type="number"
           min={0}
-          max={100000}
+          max={1000}
+          step="0.01"
           value={viewRate}
           onChange={(event) => setViewRate(Number(event.target.value) || 0)}
           className="field"
           required
         />
-        <button type="button" onClick={() => setViewRate(defaultCpm)} className="mt-1 text-[11px] font-semibold text-brand">
+        <button type="button" onClick={() => setViewRate(toUsd(defaultCpm))} className="mt-1 text-[11px] font-semibold text-brand">
           Use default view rate
         </button>
       </div>
       <div>
         <label className="label" htmlFor="chatAdClickRate">
-          Click rate — price per click (₹)
+          Click rate — price per click (USD)
         </label>
         <input
           id="chatAdClickRate"
           name="clickRate"
           type="number"
           min={0}
-          max={100000}
+          max={1000}
+          step="0.01"
           value={clickRate}
           onChange={(event) => setClickRate(Number(event.target.value) || 0)}
           className="field"
@@ -222,7 +230,7 @@ export default function ChatAdForm({
         />
         <button
           type="button"
-          onClick={() => setClickRate(defaultClickRate)}
+          onClick={() => setClickRate(toUsd(defaultClickRate))}
           className="mt-1 text-[11px] font-semibold text-brand"
         >
           Use default click rate
@@ -230,14 +238,15 @@ export default function ChatAdForm({
       </div>
       <div>
         <label className="label" htmlFor="chatAdDailyCap">
-          Daily spend cap (₹, 0 = off)
+          Daily spend cap (USD, 0 = off)
         </label>
         <input
           id="chatAdDailyCap"
           name="dailyCap"
           type="number"
           min={0}
-          max={100000000}
+          max={1000000}
+          step="0.01"
           value={dailyCap}
           onChange={(event) => setDailyCap(Number(event.target.value) || 0)}
           className="field"
@@ -282,10 +291,10 @@ export default function ChatAdForm({
 
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Campaign budget</p>
-        <p className="mt-1 text-xl font-extrabold text-ink">₹{Math.max(0, budget).toLocaleString("en-IN")}</p>
+        <p className="mt-1 text-xl font-extrabold text-ink">{usdText(budget)}</p>
         <p className="text-[10.5px] text-emerald-800">
-          ≈ {estimatedViews.toLocaleString("en-IN")} views (at ₹{Math.max(0, viewRate).toLocaleString("en-IN")} / 1000) + clicks at ₹
-          {Math.max(0, clickRate).toLocaleString("en-IN")} each · {formatConvertedMoney(budget, "USD", rate)} on the public site
+          ≈ {estimatedViews.toLocaleString("en-US")} views (at {usdText(viewRate)} / 1000) + clicks at {usdText(clickRate)} each ·{" "}
+          {formatConvertedMoney(Math.round(Math.max(0, budget) * safeRate), "USD", rate)} on the public site
         </p>
       </div>
 

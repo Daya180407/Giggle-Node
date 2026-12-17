@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { paymentMethodLabel } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
 import { sponsorManagePath } from "@/lib/sponsors";
@@ -13,12 +14,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function money(amount: number, currency: string): string {
-  return currency === "USD"
-    ? `$${Math.round(amount).toLocaleString("en-US")}`
-    : `₹${Math.round(amount).toLocaleString("en-IN")}`;
-}
-
 export default async function PaymentSuccessPage({
   searchParams,
 }: {
@@ -29,6 +24,7 @@ export default async function PaymentSuccessPage({
   const payment = (db.payments ?? []).find((row) => row.id === id);
   if (!payment) notFound();
   const settings = getSiteSettings(db);
+  const rate = inrPerUsd(settings.appearance);
   const request = (db.sponsorRequests ?? []).find((row) => row.id === payment.sponsorRequestId);
   const manageHref = request?.manageToken ? sponsorManagePath(request.manageToken) : null;
   const paidAt = payment.paidAt ? new Date(payment.paidAt) : null;
@@ -56,7 +52,7 @@ export default async function PaymentSuccessPage({
           </div>
           <div className="flex items-center justify-between gap-3 py-2.5">
             <dt className="text-xs font-semibold text-slate-500">Amount</dt>
-            <dd className="text-sm font-extrabold text-ink">{money(payment.amount, payment.currency)}</dd>
+            <dd className="text-sm font-extrabold text-ink">{formatConvertedMoney(payment.amount, "USD", rate)}</dd>
           </div>
           <div className="flex items-center justify-between gap-3 py-2.5">
             <dt className="text-xs font-semibold text-slate-500">Method</dt>

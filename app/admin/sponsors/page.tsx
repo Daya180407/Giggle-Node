@@ -17,7 +17,7 @@ import DeleteButton from "@/components/admin/DeleteButton";
 import SponsorPlacementForm from "@/components/admin/SponsorPlacementForm";
 import { AiLogo, Stars } from "@/components/ui";
 import { categoryName, getCategories } from "@/lib/categories";
-import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { inrPerUsd } from "@/lib/currency";
 import { requireAreaPage } from "@/lib/permissions";
 import { buildView, rankedAis } from "@/lib/rank";
 import { getSiteSettings } from "@/lib/settings";
@@ -77,8 +77,9 @@ export default async function AdminSponsorsPage({
   const categories = getCategories(db);
   const catName = (slug: string) => categories.find((category) => category.slug === slug)?.name ?? categoryName(slug);
   const settings = getSiteSettings(db);
-  const currency = settings.appearance.currency;
+  const currency = "USD";
   const rate = inrPerUsd(settings.appearance);
+  const toUsd = (value: number) => Math.round((value / Math.max(1, rate)) * 100) / 100;
   const prices = sponsorPrices(db);
   const apps = allApps(db.customApps);
   const placements = [...(db.sponsorPlacements ?? [])].sort(
@@ -277,8 +278,7 @@ export default async function AdminSponsorsPage({
           <div>
             <h3 className="text-sm font-bold">Revenue</h3>
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-              Booked amounts are saved in rupees; the dollar figures are converted at {exchangeRateLabel(rate)}. Pending
-              quotes are requests where the money has not arrived yet.
+              All amounts are shown in USD. Pending quotes are requests where the money has not arrived yet.
             </p>
           </div>
           <span className="chip bg-slate-100 text-slate-500">{revenue.monthLabel}</span>
@@ -409,8 +409,8 @@ export default async function AdminSponsorsPage({
                   </span>
                   {request.kind === "chat" ? (
                     <span className="chip bg-white text-slate-600">
-                      ₹{(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")} / 1000 views + ₹
-                      {(request.clickRate ?? 0).toLocaleString("en-IN")} / click
+                      {money(request.viewRate ?? request.cpm ?? 0, currency, rate)} / 1000 views +{" "}
+                      {money(request.clickRate ?? 0, currency, rate)} / click
                     </span>
                   ) : (
                     <>
@@ -660,11 +660,12 @@ export default async function AdminSponsorsPage({
         <section className="card p-4">
           <h3 className="text-sm font-bold">Slot prices</h3>
           <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-            What each position costs for 30 days, saved in rupees. New prices apply only to new bookings; existing
-            bookings keep the price locked when they were booked. The public site shows ₹ for Indian visitors and the
-            dollar equivalent at {exchangeRateLabel(rate)} for other countries.
+            What each position costs per month, shown in USD. New prices apply only to new bookings; existing bookings
+            keep the price locked when they were booked. The public site always shows USD; 3 months get 2% off, 6
+            months 5% off and 12 months 10% off.
           </p>
           <form action={saveSponsorPricesAction} className="mt-3 space-y-2">
+            <input type="hidden" name="currency" value="USD" />
             {SPONSOR_SLOTS.map((slot) => (
               <div key={slot.key} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -672,14 +673,15 @@ export default async function AdminSponsorsPage({
                   <p className="truncate text-[10px] text-muted">{slot.label}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="text-xs text-muted">₹</span>
+                  <span className="text-xs text-muted">$</span>
                   <input
                     name={`price_${slot.key}`}
                     type="number"
                     min={0}
-                    defaultValue={prices[slot.key]}
+                    step="0.01"
+                    defaultValue={toUsd(prices[slot.key])}
                     className="field !w-24 !py-1 text-xs"
-                    aria-label={`${slot.short} price`}
+                    aria-label={`${slot.short} monthly price in USD`}
                   />
                 </div>
               </div>
@@ -696,14 +698,15 @@ export default async function AdminSponsorsPage({
                       {category.emoji} {category.name}
                     </span>
                     <span className="flex items-center gap-1">
-                      <span className="text-[10px] text-muted">₹</span>
+                      <span className="text-[10px] text-muted">$</span>
                       <input
                         name={`cat_${category.slug}`}
                         type="number"
                         min={0}
-                        defaultValue={sponsorCategoryPrice(db, category.slug)}
+                        step="0.01"
+                        defaultValue={toUsd(sponsorCategoryPrice(db, category.slug))}
                         className="field !w-24 !py-1 text-[11px]"
-                        aria-label={`${category.name} top-3 price`}
+                        aria-label={`${category.name} top-3 monthly price in USD`}
                       />
                     </span>
                   </div>
@@ -754,7 +757,7 @@ export default async function AdminSponsorsPage({
             <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Labelled ({sponsored.length})</h4>
             <div className="mt-1 divide-y divide-line">
               {sponsored.map((stat) => (
-                <SponsorRow key={stat.ai.id} stat={stat} sponsored />
+                <SponsorRow key={stat.ai.id} stat={stat} sponsored rate={rate} currency={currency} />
               ))}
             </div>
           </div>
@@ -769,7 +772,7 @@ export default async function AdminSponsorsPage({
           </div>
           <div className="mt-1 divide-y divide-line">
             {others.map((stat) => (
-              <SponsorRow key={stat.ai.id} stat={stat} sponsored={false} />
+              <SponsorRow key={stat.ai.id} stat={stat} sponsored={false} rate={rate} currency={currency} />
             ))}
           </div>
           {others.length === 0 ? <p className="py-4 text-sm text-muted">No tools match this search.</p> : null}
@@ -782,10 +785,15 @@ export default async function AdminSponsorsPage({
 function SponsorRow({
   stat,
   sponsored,
+  rate,
+  currency,
 }: {
   stat: ReturnType<typeof rankedAis>[number];
   sponsored: boolean;
+  rate: number;
+  currency: string;
 }) {
+  const toUsd = (value: number) => Math.round((value / Math.max(1, rate)) * 100) / 100;
   const { ai } = stat;
   return (
     <div className="flex flex-wrap items-center gap-2 py-2.5">
@@ -834,7 +842,7 @@ function SponsorRow({
       <details className="w-full">
         <summary className="cursor-pointer text-[11px] font-semibold text-brand">
           Deal details
-          {ai.sponsorAmount ? ` · ₹${ai.sponsorAmount}` : ""}
+          {ai.sponsorAmount ? ` · ${money(ai.sponsorAmount, currency, rate)}` : ""}
           {ai.sponsorUntil ? ` · till ${ai.sponsorUntil}` : ""}
           {ai.affiliateUrl ? " · affiliate" : ""}
         </summary>
@@ -843,16 +851,18 @@ function SponsorRow({
           className="mt-2 flex flex-wrap items-end gap-1.5 rounded-xl border border-line bg-slate-50/70 p-2"
         >
           <input type="hidden" name="id" value={ai.id} />
+          <input type="hidden" name="currency" value="USD" />
           <div>
             <label className="label !text-[10px]" htmlFor={`amount_${ai.id}`}>
-              Amount paid (₹)
+              Amount paid (USD)
             </label>
             <input
               id={`amount_${ai.id}`}
               name="sponsorAmount"
               type="number"
               min={0}
-              defaultValue={ai.sponsorAmount ?? ""}
+              step="0.01"
+              defaultValue={ai.sponsorAmount ? toUsd(ai.sponsorAmount) : ""}
               className="field !w-28 !py-1 text-xs"
             />
           </div>

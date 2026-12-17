@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { canRetryPayment, paymentMethodLabel } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
 import { refreshDb } from "@/lib/store";
@@ -33,6 +34,7 @@ export default async function PaymentFailedPage({
   // tell a customer who already paid that the payment did not go through.
   if (payment.status === "paid") redirect(`/payment/success?id=${encodeURIComponent(payment.id)}`);
   const settings = getSiteSettings(db);
+  const rate = inrPerUsd(settings.appearance);
   const detail = REASONS[reason] ?? payment.failureReason ?? REASONS.verification;
   const retry = canRetryPayment(payment);
 
@@ -55,9 +57,7 @@ export default async function PaymentFailedPage({
           <div className="flex items-center justify-between gap-3 py-2.5">
             <dt className="text-xs font-semibold text-slate-500">Amount</dt>
             <dd className="text-sm font-extrabold text-ink">
-              {payment.currency === "USD"
-                ? `$${Math.round(payment.amount).toLocaleString("en-US")}`
-                : `₹${Math.round(payment.amount).toLocaleString("en-IN")}`}
+              {formatConvertedMoney(payment.amount, "USD", rate)}
             </dd>
           </div>
           {payment.method ? (

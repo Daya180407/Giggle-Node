@@ -55,7 +55,8 @@ export default async function AdminRatingsPage({
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
   const pageNo = Math.min(Math.max(1, Number(page) || 1), pages);
   const rows = filtered.slice((pageNo - 1) * PER_PAGE, pageNo * PER_PAGE);
-  const last7 = db.ratings.filter((r) => Date.now() - +new Date(r.createdAt) < 7 * 86400000).length;
+  const nowMs = Date.now(); // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
+  const last7 = db.ratings.filter((r) => nowMs - +new Date(r.createdAt) < 7 * 86400000).length;
   const pending = db.ratings.filter((r) => r.status === "pending").length;
   const reported = db.ratings.filter((r) => (r.reports ?? 0) > 0).length;
   const params = (nextPage: number) =>

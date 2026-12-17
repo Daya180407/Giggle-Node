@@ -178,15 +178,11 @@ export default async function OwnerAiPage({
           The headline &quot;from&quot; price on your listing. One change per 24 hours, and the pricing page link is
           required — it is stored with your edit and shown in the price history.
         </p>
-        <form action={saveOwnerPriceAction} className="mt-3 grid gap-2 sm:grid-cols-4">
+        <form action={saveOwnerPriceAction} className="mt-3 grid gap-2 sm:grid-cols-3">
           <input type="hidden" name="aiId" value={ai.id} />
           <label className="block text-[11px] font-semibold text-slate-600">
             USD / month
             <input name="planPrice" inputMode="decimal" defaultValue={ai.planPrice} className="field mt-1 w-full" />
-          </label>
-          <label className="block text-[11px] font-semibold text-slate-600">
-            INR / month
-            <input name="planPriceInr" inputMode="decimal" defaultValue={ai.planPriceInr ?? ""} className="field mt-1 w-full" />
           </label>
           <label className="block text-[11px] font-semibold text-slate-600 sm:col-span-2">
             Pricing page link
@@ -198,7 +194,7 @@ export default async function OwnerAiPage({
               className="field mt-1 w-full"
             />
           </label>
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <button className="btn btn-primary !py-1.5 text-xs" disabled={!window.allowed}>
               {window.allowed ? "Save starting price" : `Locked for ${priceWaitHours(window.lastAt)}h`}
             </button>
@@ -215,7 +211,7 @@ export default async function OwnerAiPage({
           <input type="hidden" name="aiId" value={ai.id} />
           {[...plans.map((plan) => ({ ...plan, blank: false })), ...Array.from({ length: blanks }, () => null)].map(
             (plan, index) => (
-              <div key={plan?.id ?? `blank-${index}`} className="grid gap-2 sm:grid-cols-5">
+              <div key={plan?.id ?? `blank-${index}`} className="grid gap-2 sm:grid-cols-4">
                 <input type="hidden" name="planId" value={plan?.id ?? ""} />
                 <label className="block text-[11px] font-semibold text-slate-600">
                   Plan name
@@ -224,10 +220,6 @@ export default async function OwnerAiPage({
                 <label className="block text-[11px] font-semibold text-slate-600">
                   USD / mo
                   <input name="planPrice" inputMode="decimal" defaultValue={plan?.priceMonthly ?? ""} className="field mt-1 w-full" />
-                </label>
-                <label className="block text-[11px] font-semibold text-slate-600">
-                  INR / mo
-                  <input name="planPriceInr" inputMode="decimal" defaultValue={plan?.priceInr ?? ""} className="field mt-1 w-full" />
                 </label>
                 <label className="block text-[11px] font-semibold text-slate-600">
                   USD / year

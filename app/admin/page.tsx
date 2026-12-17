@@ -106,7 +106,7 @@ export default async function AdminOverviewPage({
   const todayStart = dayStart(0).getTime();
   const todayRatings = db.ratings.filter((r) => +new Date(r.createdAt) >= todayStart).length;
 
-  const now = Date.now();
+  const now = Date.now(); // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
   const last7 = db.ratings.filter((r) => now - +new Date(r.createdAt) < 7 * 86400000).length;
   const prev7 = db.ratings.filter((r) => {
     const age = now - +new Date(r.createdAt);

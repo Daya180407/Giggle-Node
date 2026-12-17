@@ -15,8 +15,7 @@ import {
   placementAnalytics,
   walletBalance,
 } from "@/lib/ads";
-import { displayCurrency, inrPerUsd } from "@/lib/currency";
-import { requestCountry } from "@/lib/payment-flow";
+import { inrPerUsd } from "@/lib/currency";
 import { getSiteSettings } from "@/lib/settings";
 import { money, placementListLabel, sponsorManagePath } from "@/lib/sponsors";
 import { readDb } from "@/lib/store";
@@ -30,7 +29,6 @@ export const metadata: Metadata = {
 
 type Props = {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ currency?: string }>;
 };
 
 /**
@@ -39,14 +37,11 @@ type Props = {
  * be read from the same page. Chat campaigns are view-budgeted; list placements
  * are day-priced, but both reports show the same views / clicks / CTR.
  */
-export default async function SponsorReportPage({ params, searchParams }: Props) {
+export default async function SponsorReportPage({ params }: Props) {
   const { token } = await params;
-  const { currency: wantedCurrency } = await searchParams;
   const db = readDb();
   const settings = getSiteSettings(db);
-  const country = await requestCountry();
-  const currency = displayCurrency(country, wantedCurrency);
-  const otherCurrency = currency === "INR" ? "USD" : "INR";
+  const currency = "USD";
   const rate = inrPerUsd(settings.appearance);
 
   const chatAd = (db.chatAds ?? []).find((row) => row.reportToken === token);
@@ -84,12 +79,7 @@ export default async function SponsorReportPage({ params, searchParams }: Props)
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="eyebrow">
-            {settings.siteName} · advertiser report ·{" "}
-            <Link href={`/sponsor/report/${token}?currency=${otherCurrency}`} className="font-semibold text-brand hover:underline">
-              show in {otherCurrency}
-            </Link>
-          </p>
+          <p className="eyebrow">{settings.siteName} · advertiser report · USD</p>
           <h1 className="display mt-1 text-2xl text-ink sm:text-3xl">{title}</h1>
           <p className="mt-1 text-sm text-muted">
             {targetName} · {listLabel}
@@ -202,8 +192,7 @@ export default async function SponsorReportPage({ params, searchParams }: Props)
         <section className="card mt-4 p-4 text-sm text-slate-600">
           <p>
             This is a day-priced list placement. Views and clicks are counted from the sponsored row on{" "}
-            <strong>{listLabel}</strong>; the booking amount is {money(booked, currency, rate)} (converted from the
-            rupee price).
+            <strong>{listLabel}</strong>; the booking amount is {money(booked, currency, rate)} in USD.
           </p>
         </section>
       )}

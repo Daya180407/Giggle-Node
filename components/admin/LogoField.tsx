@@ -74,12 +74,15 @@ export default function LogoField({
   media,
   name = "logo",
   label = "Logo",
+  showLibrary = true,
 }: {
   defaultValue: string;
   media: LogoMedia[];
   /** form field name; apps store their icon in `emoji` */
   name?: string;
   label?: string;
+  /** admin media library picker; public submission forms upload instead */
+  showLibrary?: boolean;
 }) {
   const initialKind = logoKind(defaultValue);
   const [mode, setMode] = useState<LogoKind>(initialKind);
@@ -158,34 +161,41 @@ export default function LogoField({
 
       {mode === "image" ? (
         <div className="mt-2 space-y-2">
-          <div className="grid max-h-56 grid-cols-4 gap-2 overflow-y-auto rounded-xl border border-line bg-white p-2 sm:grid-cols-6">
-            {media.length ? (
-              media.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setImage(item.url)}
-                  title={item.name}
-                  className={`rounded-lg border p-1 text-left transition ${
-                    image === item.url
-                      ? "border-indigo-500 ring-2 ring-indigo-100"
-                      : "border-line hover:border-indigo-300"
-                  }`}
-                >
-                  <img src={item.url} alt={item.name} className="h-12 w-full object-contain" />
-                  <span className="mt-1 block truncate text-[9.5px] text-muted">{item.name}</span>
-                </button>
-              ))
-            ) : (
-              <p className="col-span-full px-2 py-3 text-[11px] leading-relaxed text-muted">
-                No images in the media library yet. Upload one below, or add a few in{" "}
-                <Link href="/admin/media" className="font-semibold text-brand hover:underline">
-                  Media library
-                </Link>
-                .
-              </p>
-            )}
-          </div>
+          {showLibrary ? (
+            <div className="grid max-h-56 grid-cols-4 gap-2 overflow-y-auto rounded-xl border border-line bg-white p-2 sm:grid-cols-6">
+              {media.length ? (
+                media.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setImage(item.url)}
+                    title={item.name}
+                    className={`rounded-lg border p-1 text-left transition ${
+                      image === item.url
+                        ? "border-indigo-500 ring-2 ring-indigo-100"
+                        : "border-line hover:border-indigo-300"
+                    }`}
+                  >
+                    <img src={item.url} alt={item.name} className="h-12 w-full object-contain" />
+                    <span className="mt-1 block truncate text-[9.5px] text-muted">{item.name}</span>
+                  </button>
+                ))
+              ) : (
+                <p className="col-span-full px-2 py-3 text-[11px] leading-relaxed text-muted">
+                  No images in the media library yet. Upload one below, or add a few in{" "}
+                  <Link href="/admin/media" className="font-semibold text-brand hover:underline">
+                    Media library
+                  </Link>
+                  .
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="rounded-lg border border-line bg-slate-50/70 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+              Upload a square logo (PNG, JPG, WebP or SVG). It is resized automatically and goes live after admin
+              approval.
+            </p>
+          )}
 
           <div>
             <label className="label" htmlFor={fileId}>

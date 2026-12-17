@@ -36,7 +36,7 @@ export default function PlanFields({
       </p>
       <div className="mt-2 space-y-2">
         {list.slice(0, rowCount).map((plan, index) => (
-          <div key={index} className="grid gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-2 lg:grid-cols-5">
+          <div key={index} className="grid gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-2 lg:grid-cols-4">
             <input
               name="planName"
               defaultValue={plan.name}
@@ -53,16 +53,6 @@ export default function PlanFields({
               placeholder="USD / month"
               className="field !py-1.5 text-xs"
               aria-label={`Plan ${index + 1} USD per month`}
-            />
-            <input
-              name="planPriceInr"
-              type="number"
-              min={0}
-              step="1"
-              defaultValue={plan.priceInr ?? ""}
-              placeholder="₹ / month"
-              className="field !py-1.5 text-xs"
-              aria-label={`Plan ${index + 1} rupees per month`}
             />
             <input
               name="planYearly"

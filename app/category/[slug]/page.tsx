@@ -52,7 +52,8 @@ export default async function CategoryPage({ params }: Props) {
   const screen = deviceFromUserAgent(requestHeaders.get("user-agent"));
   const stats = rankedAis(view, slug === "all" ? "all" : (slug as CategorySlug));
   // Paid rows for this exact list. Top-three podium bookings stay on the home page.
-  const sponsors = (settings.sponsorsEnabled ? placementsFor(db, "ai", slug === "all" ? "all" : slug, Date.now(), screen) : [])
+  const nowMs = Date.now(); // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
+  const sponsors = (settings.sponsorsEnabled ? placementsFor(db, "ai", slug === "all" ? "all" : slug, nowMs, screen) : [])
     .filter((placement) => placement.slot !== "top3")
     .flatMap((placement) => {
       const stat = stats.find((s) => s.ai.id === placement.targetId);

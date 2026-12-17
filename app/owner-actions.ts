@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestIp } from "@/lib/auth";
+import { inrFromUsd, inrPerUsd } from "@/lib/currency";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { deleteAsset, putAsset } from "@/lib/assets";
 import { pushNotification } from "@/lib/notify";
@@ -328,7 +329,6 @@ function readOwnerPlans(formData: FormData, existing: SubscriptionPlan[]): Subsc
   const ids = formData.getAll("planId").map(String);
   const names = formData.getAll("planName").map(String);
   const monthly = formData.getAll("planPrice").map(String);
-  const inr = formData.getAll("planPriceInr").map(String);
   const yearly = formData.getAll("planYearly").map(String);
   const notes = formData.getAll("planNote").map(String);
   const plans: SubscriptionPlan[] = [];
@@ -345,14 +345,13 @@ function readOwnerPlans(formData: FormData, existing: SubscriptionPlan[]): Subsc
       existing.find((plan) => plan.id === wantedId) ??
       existing.find((plan) => plan.name.toLowerCase() === key);
     const monthlyPrice = priceNumber(monthly[index] ?? null);
-    const inrPrice = priceNumber(inr[index] ?? null);
     const yearlyPrice = priceNumber(yearly[index] ?? null);
     plans.push({
       id: match?.id ?? `plan_${slugify(name)}`,
       name,
       priceMonthly: monthlyPrice,
       priceYearly: yearlyPrice > 0 ? yearlyPrice : null,
-      priceInr: inrPrice > 0 ? Math.round(inrPrice) : null,
+      priceInr: null,
       note: (notes[index] ?? "").trim().slice(0, 140),
     });
   });
@@ -404,7 +403,7 @@ export async function saveOwnerPriceAction(formData: FormData): Promise<void> {
   if (!ai) redirect("/owner");
 
   const planPrice = priceNumber(formData.get("planPrice"));
-  const planPriceInr = priceNumber(formData.get("planPriceInr"));
+  const planPriceInr = inrFromUsd(planPrice, inrPerUsd(getSiteSettings(readDb()).appearance));
   const sourceUrl = String(formData.get("sourceUrl") ?? "").trim().slice(0, 300);
   if (!isHttpUrl(sourceUrl)) redirect(`/owner/ai/${ai.id}?error=source`);
 

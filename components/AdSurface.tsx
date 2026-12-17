@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import AdTrackerView, { visitorDevice } from "@/components/AdTrackerView";
 import type { ServedAd } from "@/lib/adfill";
 
@@ -15,6 +15,8 @@ import type { ServedAd } from "@/lib/adfill";
  * - When no booked ad is eligible the whole slot is hidden, so an empty slot
  *   never takes space. There is no third-party ad network in this app.
  */
+const subscribeDevice = () => () => {};
+
 export default function AdSurface({
   ad,
   ads,
@@ -38,13 +40,13 @@ export default function AdSurface({
     });
   }, [ads, ad]);
 
-  const [device, setDevice] = useState<"mobile" | "desktop" | null>(null);
+  // Client-only snapshot; SSR keeps null so no ad is chosen before hydration.
+  const device = useSyncExternalStore(subscribeDevice, () => visitorDevice(), () => null);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const hoverRef = useRef(false);
 
   useEffect(() => {
-    setDevice(visitorDevice());
     const onVisibility = () => setPaused(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -59,10 +61,6 @@ export default function AdSurface({
       return wanted === "all" || wanted === device;
     });
   }, [allAds, device]);
-
-  useEffect(() => {
-    setIndex(0);
-  }, [matched.length, device]);
 
   useEffect(() => {
     if (matched.length <= 1 || paused) return;

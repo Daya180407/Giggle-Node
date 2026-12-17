@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { logoutAction } from "@/app/auth-actions";
 
 // Items are revealed as the header gains room: the full row plus search and
@@ -42,10 +42,6 @@ export default function SiteNav({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const navItems: { href: string; label: string; narrow?: boolean; wide?: boolean }[] = [...NAV, ...extraNav];
-
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
 
   return (
     <>
@@ -180,6 +176,7 @@ export default function SiteNav({
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={() => setOpen(false)}
                 className={`anim-rise flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium ${
                   isActive(pathname, item.href) ? "bg-brand-soft text-brand" : "text-slate-700 hover:bg-slate-50"
                 } ${i === 0 ? "delay-1" : i === 1 ? "delay-2" : i === 2 ? "delay-3" : ""}`}
@@ -191,6 +188,7 @@ export default function SiteNav({
             {user && user.role !== "user" ? (
               <Link
                 href="/admin"
+                onClick={() => setOpen(false)}
                 className="anim-rise flex items-center justify-between rounded-xl bg-brand-soft px-3 py-2.5 text-sm font-semibold text-brand"
               >
                 Admin dashboard
@@ -199,19 +197,19 @@ export default function SiteNav({
             ) : null}
             <div className="mt-2 grid grid-cols-2 gap-2 border-t border-line pt-3">
               {user ? (
-                <Link href="/notifications" className="btn btn-ghost">
+                <Link href="/notifications" onClick={() => setOpen(false)} className="btn btn-ghost">
                   Notifications{unread > 0 ? ` (${unread})` : ""}
                 </Link>
               ) : null}
-              <Link href="/my-list" className="btn btn-ghost">
+              <Link href="/my-list" onClick={() => setOpen(false)} className="btn btn-ghost">
                 My List {savedCount > 0 ? `(${savedCount})` : ""}
               </Link>
               {user ? (
-                <Link href={user.role !== "user" ? "/admin" : "/profile"} className="btn btn-ghost">
+                <Link href={user.role !== "user" ? "/admin" : "/profile"} onClick={() => setOpen(false)} className="btn btn-ghost">
                   {user.role !== "user" ? "Admin" : "Profile"}
                 </Link>
               ) : (
-                <Link href="/login" className="btn btn-ghost">
+                <Link href="/login" onClick={() => setOpen(false)} className="btn btn-ghost">
                   Log in
                 </Link>
               )}

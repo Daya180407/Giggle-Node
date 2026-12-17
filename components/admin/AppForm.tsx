@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { saveAppAction } from "@/app/actions";
 import LogoField, { type LogoMedia } from "@/components/admin/LogoField";
@@ -217,9 +218,9 @@ export default function AppForm({
 
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn btn-primary text-xs">{entry ? "Save app" : "Add app"}</button>
-        <a href="/admin/apps" className="btn btn-ghost text-xs">
+        <Link href="/admin/apps" className="btn btn-ghost text-xs">
           Cancel
-        </a>
+        </Link>
       </div>
     </form>
   );

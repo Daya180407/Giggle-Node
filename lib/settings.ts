@@ -1,4 +1,5 @@
 import { DEFAULT_CASHFREE_SETTINGS, DEFAULT_PAYMENT_SETTINGS } from "./payments";
+import { DEFAULT_PROMO_SPOT_PRICE, legacyPromoBookings, normalizePromoBookings } from "./promo-shelf";
 import type { DB, SeoSettings, SiteSettings } from "./types";
 
 export const AI_SEARCH_PROMPT =
@@ -49,6 +50,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   allowRatings: true,
   showPromotions: true,
   promoAiIds: [],
+  promoSpotPrice: DEFAULT_PROMO_SPOT_PRICE,
+  promoBookings: [],
   promoHeading: "Paid AI picks worth upgrading to",
   promoSubtitle:
     "Tools with real paid plans, promoted by their makers. Placement is labelled and never changes the leaderboard score.",
@@ -198,6 +201,13 @@ export function getSiteSettings(db: DB): SiteSettings {
     ...saved,
     trendingAiIds: saved.trendingAiIds ?? [],
     promoAiIds: saved.promoAiIds ?? [],
+    promoSpotPrice: (() => {
+      const value = Number(saved.promoSpotPrice);
+      return Number.isFinite(value) && value >= 0 ? Math.round(value) : DEFAULT_PROMO_SPOT_PRICE;
+    })(),
+    promoBookings: Array.isArray(saved.promoBookings)
+      ? normalizePromoBookings(saved.promoBookings)
+      : legacyPromoBookings(saved.promoAiIds ?? []),
     promoHeading: saved.promoHeading || DEFAULT_SITE_SETTINGS.promoHeading,
     promoSubtitle: saved.promoSubtitle || DEFAULT_SITE_SETTINGS.promoSubtitle,
     championOverrides: saved.championOverrides ?? {},

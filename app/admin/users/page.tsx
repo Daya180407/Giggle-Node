@@ -48,7 +48,8 @@ export default async function AdminUsersPage({
   const pageNo = Math.min(Math.max(1, Number(page) || 1), pages);
   const users = filtered.slice((pageNo - 1) * PER_PAGE, pageNo * PER_PAGE);
   const ratingCount = (id: string) => db.ratings.filter((r) => r.userId === id).length;
-  const joined7 = db.users.filter((u) => Date.now() - +new Date(u.createdAt) < 7 * 86400000).length;
+  const nowMs = Date.now(); // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
+  const joined7 = db.users.filter((u) => nowMs - +new Date(u.createdAt) < 7 * 86400000).length;
   const params = (nextPage: number) =>
     `/admin/users?${new URLSearchParams({
       ...(q ? { q } : {}),

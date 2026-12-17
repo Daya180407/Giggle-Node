@@ -93,20 +93,6 @@ export default function AiForm({ ai, allAis }: { ai?: Ai; allAis: Ai[] }) {
           />
         </div>
         <div>
-          <label className="label" htmlFor="startPriceInr">
-            Starting plan (₹/month)
-          </label>
-          <input
-            id="startPriceInr"
-            name="startPriceInr"
-            type="number"
-            min={0}
-            step="1"
-            defaultValue={ai?.planPriceInr ?? 0}
-            className="field"
-          />
-        </div>
-        <div>
           <label className="label" htmlFor="unitCost">
             Cost per unit ($)
           </label>

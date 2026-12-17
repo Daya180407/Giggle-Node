@@ -1,12 +1,11 @@
-import Link from "next/link";
 import { votePollAction } from "@/app/actions";
 import { POLL_KIND_LABEL, type PollResult } from "@/lib/polls";
 import type { Poll } from "@/lib/types";
 
 /**
  * One poll card, shared by the homepage strip and the /polls page. Anyone can
- * vote: members get one vote per account, guests one vote per network. Results
- * are visible to everyone.
+ * vote without login, but each device and account gets one vote per poll.
+ * Results are visible to everyone.
  */
 export default function PollCard({
   poll,
@@ -23,7 +22,7 @@ export default function PollCard({
   myOptionId: string | null;
   open: boolean;
   signedIn: boolean;
-  /** this network already voted as a guest */
+  /** this device already voted in this poll */
   ipVoted?: boolean;
   back: string;
   compact?: boolean;
@@ -94,17 +93,10 @@ export default function PollCard({
       )}
 
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-[10.5px] text-muted">
-        {open && voted ? <span>Thanks for voting — one vote per person.</span> : null}
-        {open && ipVoted && !voted ? <span>This network has already voted in this poll.</span> : null}
+        {open && voted ? <span>Thanks for voting — one vote per device.</span> : null}
+        {open && ipVoted && !voted ? <span>This device has already voted in this poll.</span> : null}
         {open && !blocked ? (
-          <span>
-            {signedIn ? "One vote per account." : "No login needed — one vote per network."}
-          </span>
-        ) : null}
-        {open && !signedIn && !blocked ? (
-          <Link href={`/login?next=${encodeURIComponent(back)}`} className="font-semibold text-brand hover:underline">
-            Log in instead
-          </Link>
+          <span>{signedIn ? "One vote per account and one per device." : "No login needed — one vote per device."}</span>
         ) : null}
         {!open ? <span>Voting closed. Results stay visible.</span> : null}
         {poll.closesAt && open ? <span className="ml-auto">Closes {poll.closesAt.slice(0, 10)}</span> : null}

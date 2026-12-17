@@ -43,16 +43,24 @@ export default function StackPlanner({ tools, categories }: { tools: PlannerTool
       })
       .sort((a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0));
 
-    return ordered.map(({ slug, best }) => {
+    const result: Pick[] = [];
+    for (const { slug, best } of ordered) {
       const categoryName = tools.find((tool) => tool.category === slug)?.categoryName ?? slug;
-      if (!best) return { category: slug, categoryName, tool: null };
+      if (!best) {
+        result.push({ category: slug, categoryName, tool: null });
+        continue;
+      }
       const affordable = tools
         .filter((tool) => tool.category === slug && tool.price <= remaining)
         .sort((a, b) => b.score - a.score)[0];
-      if (!affordable) return { category: slug, categoryName, tool: best, skipped: true };
+      if (!affordable) {
+        result.push({ category: slug, categoryName, tool: best, skipped: true });
+        continue;
+      }
       remaining -= affordable.price;
-      return { category: slug, categoryName, tool: affordable };
-    });
+      result.push({ category: slug, categoryName, tool: affordable });
+    }
+    return result;
   }, [budget, selected, tools]);
 
   const chosen = picks.filter((pick) => pick.tool && !pick.skipped);

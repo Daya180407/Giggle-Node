@@ -13,9 +13,10 @@ import HeroSearch from "@/components/HeroSearch";
 import PaidPromo, { type PromoItem } from "@/components/PaidPromo";
 import PollCard from "@/components/PollCard";
 import {
-  guestVoted,
+  deviceVoted,
   myPollVote,
   parseGuestVotes,
+  POLL_DEVICE_COOKIE,
   POLL_VOTE_COOKIE,
   pollResults,
   trendingPolls,
@@ -27,12 +28,13 @@ import { SectionHead } from "@/components/ui";
 import { movers } from "@/lib/insight";
 import { canonicalBase } from "@/lib/seo";
 import { USE_CASES } from "@/lib/usecases";
-import { getCurrentUser, requestIp } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
 import { hashIp } from "@/lib/guard";
 import { categoryName, getCategories } from "@/lib/categories";
 import { communityTotals } from "@/lib/community-chat";
 import { getSiteSettings } from "@/lib/settings";
 import { appPricingFor, formatPlanPrice } from "@/lib/plans";
+import { promoRowGroups } from "@/lib/promo-shelf";
 import { activeSponsorPlacements, isAiSponsored, placementsFor, slotMeta } from "@/lib/sponsors";
 import { allApps, DESKTOP_GROUPS, MOBILE_GROUPS } from "@/lib/software";
 import {
@@ -79,9 +81,10 @@ export default async function HomePage({
   // Eligible paid campaigns in rotation; with no booking the slot stays hidden.
   // One master switch hides every paid ad and the paid shelf at once.
   const homeAds = sponsoring ? await serveAds(db, "home-top", { device: screen }) : [];
-  // Guests vote once per network; the cookie only remembers which option they picked.
+  // Guests vote once per device; the pick cookie only remembers their option.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);
-  const guestIpHash = user ? null : await hashIp(await requestIp());
+  const deviceRaw = cookieStore.get(POLL_DEVICE_COOKIE)?.value;
+  const deviceHash = deviceRaw ? await hashIp(deviceRaw) : null;
   const view = buildView(db);
   const saved = new Set(user ? db.bookmarks.filter((b) => b.userId === user.id).map((b) => b.aiId) : []);
   const categories = getCategories(db);
@@ -90,8 +93,9 @@ export default async function HomePage({
     .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
     .slice(0, 6);
   const trending = trendingAis(view, 4, settings.trendingAiIds);
+  const nowMs = Date.now(); // eslint-disable-line react-hooks/purity -- server component reads the clock once per request
   // The trending grid also carries one paid card, placed right after #1.
-  const trendingPlacement = sponsoring ? placementsFor(db, "ai", "trending", Date.now(), screen)[0] : undefined;
+  const trendingPlacement = sponsoring ? placementsFor(db, "ai", "trending", nowMs, screen)[0] : undefined;
   const trendingSponsorStat = trendingPlacement ? view.aiStats.get(trendingPlacement.targetId) : undefined;
   const trendingRows = trending.map((s, i) => ({
     stat: s,
@@ -115,34 +119,39 @@ export default async function HomePage({
     poll,
     result: pollResults(db, poll),
     myOptionId: user ? (myPollVote(db, poll.id, user.id)?.optionId ?? null) : (guestCookieVotes[poll.id] ?? null),
-    ipVoted: user ? false : guestVoted(db, poll.id, guestIpHash),
+    ipVoted: deviceVoted(db, poll.id, deviceHash),
   }));
 
   const bySlug = new Map([...view.aiStats.values()].map((s) => [s.ai.slug, s]));
-  const sponsorRows = sponsoring ? activeSponsorPlacements(db, Date.now(), screen) : [];
+  const sponsorRows = sponsoring ? activeSponsorPlacements(db, nowMs, screen) : [];
 
-  // Paid shelf: only the tools an admin picked. No automatic/demo fill — an
-  // empty list hides the section instead of promoting tools nobody paid for.
-  const promoPool = [...view.aiStats.values()];
-  const promoSource = settings.promoAiIds.slice(0, 3).flatMap((id) => {
-    const stat = promoPool.find((s) => s.ai.id === id);
-    return stat && !stat.ai.hidden ? [stat] : [];
-  });
-
-  const paidPicks: PromoItem[] = promoSource.map((s) => ({
-    slug: s.ai.slug,
-    name: s.ai.name,
-    logo: s.ai.logo,
-    color: s.ai.color,
-    score: s.score,
-    votes: s.votes,
-    price: s.ai.priceType,
-    planPrice: s.ai.planPrice,
-    priceLabel: formatMoney(s.ai, settings.appearance),
-    category: categoryName(s.ai.category),
-    bestFor: s.ai.bestFor.join(" · "),
-    website: s.ai.website,
-  }));
+  // Paid shelf: up to 3 rows, each with up to 3 live bookings rotating one at a
+  // time. No automatic/demo fill — no live booking means the section is hidden.
+  const promoPool = new Map([...view.aiStats.values()].map((s) => [s.ai.id, s]));
+  const promoRows: PromoItem[][] = promoRowGroups(settings.promoBookings, nowMs)
+    .map((group) =>
+      group.bookings.flatMap((booking) => {
+        const stat = promoPool.get(booking.aiId);
+        if (!stat || stat.ai.hidden) return [];
+        return [
+          {
+            slug: stat.ai.slug,
+            name: stat.ai.name,
+            logo: stat.ai.logo,
+            color: stat.ai.color,
+            score: stat.score,
+            votes: stat.votes,
+            price: stat.ai.priceType,
+            planPrice: stat.ai.planPrice,
+            priceLabel: formatMoney(stat.ai, settings.appearance),
+            category: categoryName(stat.ai.category),
+            bestFor: stat.ai.bestFor.join(" · "),
+            website: stat.ai.website,
+          },
+        ];
+      }),
+    )
+    .filter((row) => row.length > 0);
 
   const hiddenApps = new Set(settings.hiddenAppSlugs ?? []);
   const appItems = allApps(db.customApps)
@@ -497,11 +506,11 @@ export default async function HomePage({
 
         {/* Community polls: the three trending ones, with a link to /polls */}
         {homePolls.length ? (
-          <section id="polls" className="mt-12">
+          <section id="polls" className="mt-8">
             <SectionHead
               eyebrow="Community polls"
               title="You decide"
-              subtitle="Quick AI-vs-AI polls and simple questions. Vote without an account — one vote per person (guests once per network)."
+              subtitle="Quick AI-vs-AI polls and simple questions. Vote without an account — one vote per device."
               action={
                 <Link href="/polls" className="btn btn-ghost !py-2 text-xs">
                   See all polls →
@@ -528,7 +537,7 @@ export default async function HomePage({
       </div>
 
       {/* Overall ranking — a full-bleed band, so the section has no side margins */}
-      <section id="ranking" className="surface-band mt-12 bg-white sm:mt-14">
+      <section id="ranking" className="surface-band mt-8 bg-white sm:mt-10">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
           <SectionHead
             eyebrow="Leaderboard"
@@ -545,9 +554,14 @@ export default async function HomePage({
       </section>
 
       {/* Paid promotions */}
-      {sponsoring && settings.showPromotions && paidPicks.length ? (
+      {sponsoring && settings.showPromotions && promoRows.length ? (
         <section id="promotions" className="pt-10 lg:pt-12">
-          <PaidPromo items={paidPicks} heading={settings.promoHeading} subtitle={settings.promoSubtitle} />
+          <PaidPromo
+            rows={promoRows}
+            heading={settings.promoHeading}
+            subtitle={settings.promoSubtitle}
+            rotationSeconds={settings.adRotationSeconds}
+          />
         </section>
       ) : null}
 
@@ -684,40 +698,40 @@ export default async function HomePage({
           </div>
         </section>
 
-      <div className="mx-auto max-w-7xl px-4 pb-6 pt-10 sm:px-6 lg:pt-12">
+      <div className="mx-auto max-w-7xl px-4 pb-3 pt-5 sm:px-6">
         {/* Categories */}
         <section>
-          <SectionHead
-            eyebrow="Browse"
-            title="Browse by category"
-            subtitle="Pick the job you need done — every category has a live top-three and a full leaderboard."
-          />
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="mb-2.5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="eyebrow">Browse</p>
+              <h2 className="display mt-0.5 text-lg text-ink sm:text-xl">Browse by category</h2>
+            </div>
+            <Link href="/category/all" className="text-xs font-semibold text-brand hover:underline">
+              All AI categories →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
             {categories.map((c) => (
               <Link
                 key={c.slug}
                 href={`/category/${c.slug}`}
-                className="card card-hover group flex min-h-[122px] flex-col justify-between rounded-2xl p-4 sm:min-h-[132px]"
+                className="card card-hover group flex items-center gap-2 rounded-xl px-2.5 py-2"
               >
-                <span className="flex items-start justify-between gap-2">
-                  <span
-                    aria-hidden
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-50 text-base"
-                  >
-                    {c.emoji}
-                  </span>
-                  <span
-                    aria-hidden
-                    className="text-xs text-slate-300 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-brand"
-                  >
-                    ↗
-                  </span>
+                <span
+                  aria-hidden
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-50 text-sm"
+                >
+                  {c.emoji}
                 </span>
-                <span className="mt-3 block min-w-0">
-                  <span className="block truncate text-sm font-bold text-ink">{c.name}</span>
-                  <span className="mt-0.5 block text-[11px] font-medium text-muted">
-                    {categoryCounts.get(c.slug) ?? 0} tools
-                  </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-semibold text-ink group-hover:text-brand">{c.name}</span>
+                  <span className="block text-[10px] text-muted">{categoryCounts.get(c.slug) ?? 0} tools</span>
+                </span>
+                <span
+                  aria-hidden
+                  className="text-[11px] text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand"
+                >
+                  →
                 </span>
               </Link>
             ))}

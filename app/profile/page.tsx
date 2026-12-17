@@ -48,9 +48,11 @@ export default async function ProfilePage() {
   const ownerAccount = (db.ownerAccounts ?? []).find(
     (row) => row.email.toLowerCase() === user.email.toLowerCase(),
   );
-  const ownedListings = ownerAccount
-    ? (db.aiOwners ?? []).filter((row) => row.ownerId === ownerAccount.id).length
-    : 0;
+  const ownedAiIds = ownerAccount
+    ? (db.aiOwners ?? []).filter((row) => row.ownerId === ownerAccount.id).map((row) => row.aiId)
+    : [];
+  const ownedListings = ownedAiIds.length;
+  const sponsorAiId = ownedAiIds[0] ?? "";
   // Public profiles carry only the marks the account has earned: Elite is the
   // site administrator's own seal, never a role-wide staff badge.
   const earnedBadges = [
@@ -88,6 +90,30 @@ export default async function ProfilePage() {
         ) : null}
       </div>
 
+      {ownerAccount ? (
+        <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-cyan-50 p-4">
+          <div className="min-w-0">
+            <span className="chip bg-indigo-600 text-white">AI Owner account</span>
+            <h2 className="display mt-1.5 text-base text-ink">You are an AI owner — your owner profile is separate</h2>
+            <p className="mt-0.5 max-w-xl text-[11.5px] leading-relaxed text-slate-600">
+              This is your normal member profile. Manage listings from the dedicated Owner dashboard, and sponsor your
+              Tools directly from the ads booking page.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/owner" className="btn btn-ghost !py-2 text-xs">
+              Owner dashboard →
+            </Link>
+            <Link
+              href={sponsorAiId ? `/sponsor?ai=${sponsorAiId}#request` : "/sponsor#request"}
+              className="btn btn-primary !py-2 text-xs"
+            >
+              Sponsor your Tools →
+            </Link>
+          </div>
+        </section>
+      ) : null}
+
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: "Ratings given", value: myRatings.length },
@@ -117,6 +143,16 @@ export default async function ProfilePage() {
           {(isStaff
             ? [
                 { href: "/admin", label: "Admin dashboard", hint: "Manage the site" },
+                ...(ownerAccount
+                  ? [
+                      { href: "/owner", label: "Owner dashboard", hint: "Separate AI owner profile" },
+                      {
+                        href: sponsorAiId ? `/sponsor?ai=${sponsorAiId}#request` : "/sponsor#request",
+                        label: "Sponsor your Tools",
+                        hint: "Book an ad for your listing",
+                      },
+                    ]
+                  : []),
                 { href: "/my-list", label: "My list", hint: `${bookmarks.length} saved tools` },
                 { href: "/notifications", label: "Notifications", hint: "Replies and site updates" },
                 { href: "/prompts", label: "Prompt library", hint: "Add and copy prompts" },
@@ -124,6 +160,16 @@ export default async function ProfilePage() {
                 { href: "/contributors", label: "Leaderboard", hint: "Points and badges" },
               ]
             : [
+                ...(ownerAccount
+                  ? [
+                      { href: "/owner", label: "Owner dashboard", hint: "Separate AI owner profile" },
+                      {
+                        href: sponsorAiId ? `/sponsor?ai=${sponsorAiId}#request` : "/sponsor#request",
+                        label: "Sponsor your Tools",
+                        hint: "Book an ad for your listing",
+                      },
+                    ]
+                  : []),
                 { href: "/my-list", label: "My list", hint: `${bookmarks.length} saved tools` },
                 { href: "/notifications", label: "Notifications", hint: "Replies and site updates" },
                 { href: "/prompts", label: "Prompt library", hint: "Add and copy prompts" },

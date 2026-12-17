@@ -144,12 +144,6 @@ export default async function AdminBulkPage({
               </select>
             </div>
             <div>
-              <label className="label" htmlFor="edit-inr">
-                Starting plan ₹
-              </label>
-              <input id="edit-inr" name="planPriceInr" type="number" min={0} placeholder="e.g. 1999" className="field !py-2 text-xs" />
-            </div>
-            <div>
               <label className="label" htmlFor="edit-usd">
                 Starting plan $ (USD)
               </label>

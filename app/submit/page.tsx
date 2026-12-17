@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { SubmitToolForm } from "@/components/CommunityForms";
 import { SubmitAppForm } from "@/components/ContributePanel";
 import { getCurrentUser } from "@/lib/auth";
@@ -16,8 +17,17 @@ export const metadata: Metadata = {
   alternates: { canonical: "/submit" },
 };
 
-export default async function SubmitPage() {
+export default async function SubmitPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ name?: string; kind?: string }>;
+}) {
+  const { name: rawName } = await searchParams;
+  const wantedName = String(rawName ?? "").trim().slice(0, 80);
+  const next = wantedName ? `/submit?name=${encodeURIComponent(wantedName)}` : "/submit";
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+
   const categories = getCategories(db).map((category) => ({
     slug: category.slug,
     name: category.name,
@@ -36,8 +46,8 @@ export default async function SubmitPage() {
         <span className="chip chip-brand mx-auto">✦ Community</span>
         <h1 className="display mt-3 text-3xl text-ink sm:text-4xl">Suggest an AI tool</h1>
         <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-          Found a tool, a mobile app or PC software that belongs in the directory? Send it in. An editor checks the
-          official site and pricing before it goes live — that is what keeps these rankings honest.
+          Found a tool, a mobile app or PC software that belongs in the directory? Send it in. Your account is required,
+          and an admin checks the logo, official site and pricing before it goes live.
         </p>
         <div className="mt-3 flex flex-wrap justify-center gap-2 text-[11px]">
           <span className="chip bg-slate-100 text-slate-600">{pending} in review</span>
@@ -46,14 +56,20 @@ export default async function SubmitPage() {
       </div>
 
       <div className="mt-6">
-        <SubmitToolForm categories={categories} defaultEmail={user?.email ?? ""} />
+        <SubmitToolForm
+          categories={categories}
+          defaultName={wantedName}
+          userName={user.name}
+          defaultEmail={user.email}
+        />
       </div>
 
       <div className="mt-8">
         <div className="mb-2">
           <h2 className="display text-lg text-ink">Add a mobile app or PC software</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Signed-in users can list apps and desktop software. Approved entries appear in the Home apps showcase.
+            Signed-in users can list apps and desktop software. Approved entries appear in the Home apps showcase after
+            admin approval.
           </p>
         </div>
         <SubmitAppForm categories={categories} groups={groups} signedIn={Boolean(user)} />
@@ -61,7 +77,7 @@ export default async function SubmitPage() {
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {[
-          { title: "Checked by editors", body: "We open the site, verify the pricing and write the summary ourselves." },
+          { title: "Checked by admins", body: "We open the site, verify the logo, pricing and write the summary ourselves." },
           { title: "Rated by users", body: "Once live, anyone signed in can rate each model separately." },
           { title: "No paid placement", body: "A suggestion never buys a position. Sponsored rows are always labelled." },
         ].map((item) => (

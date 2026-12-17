@@ -37,12 +37,6 @@ export type CheckoutConfig = {
   upiIndiaOnly: boolean;
 };
 
-function money(amount: number, currency: string): string {
-  return currency === "USD"
-    ? `$${Math.round(amount).toLocaleString("en-US")}`
-    : `₹${Math.round(amount).toLocaleString("en-IN")}`;
-}
-
 function loadScript(src: string, attr: string): Promise<void> {
   const existing = document.querySelector<HTMLScriptElement>(`script[data-${attr}="1"]`);
   if (existing) {
@@ -78,10 +72,13 @@ export default function CheckoutPay({
   siteName,
   upiAvailable,
   country,
+  displayAmount,
 }: {
   payment: CheckoutPayment;
   config: CheckoutConfig;
   siteName: string;
+  /** USD label for the pay buttons */
+  displayAmount: string;
   /** false when the visitor is outside India and UPI is India-only */
   upiAvailable: boolean;
   country: string;
@@ -267,7 +264,7 @@ export default function CheckoutPay({
               ? "Opening secure checkout…"
               : status === "verifying"
                 ? "Verifying payment…"
-                : `Pay ${money(payment.amount, payment.currency)}`}
+                : `Pay ${displayAmount}`}
           </button>
           <p className="mt-2 text-center text-[10.5px] text-muted">
             A payment slip is emailed to {payment.customerEmail} as soon as the payment is confirmed.
@@ -326,7 +323,7 @@ export default function CheckoutPay({
             disabled={status !== "idle"}
             className="btn btn-primary mt-3 w-full !py-2.5 text-sm"
           >
-            {status === "opening" ? "Opening Cashfree checkout…" : `Pay ${money(payment.amount, payment.currency)} with Cashfree`}
+            {status === "opening" ? "Opening Cashfree checkout…" : `Pay ${displayAmount} with Cashfree`}
           </button>
         </div>
       ) : null}

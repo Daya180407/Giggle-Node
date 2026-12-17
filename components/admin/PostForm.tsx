@@ -163,7 +163,7 @@ export default function PostForm({ post, ais, media }: { post?: Post; ais: Ai[];
             ))}
         </select>
         <p className="mt-1 text-xs text-muted">
-          Top 10 posts automatically include these AIs' live ranking, and this post appears as “Related Posts” on
+          Top 10 posts automatically include these AIs&apos; live ranking, and this post appears as “Related Posts” on
           those AI pages.
         </p>
       </div>

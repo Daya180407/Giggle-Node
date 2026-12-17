@@ -27,11 +27,13 @@ export default function SponsorPlacementForm({
   /** rupees per US dollar, for the converted public price */
   rate: number;
 }) {
+  const safeRate = Math.max(1, rate);
+  const toUsd = (value: number) => Math.round((value / safeRate) * 100) / 100;
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [listKey, setListKey] = useState("all");
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
   const [slot, setSlot] = useState<SponsorSlotKey>("list5");
-  const [amount, setAmount] = useState(prices.list5 ?? 0);
+  const [amount, setAmount] = useState(toUsd(prices.list5 ?? 0));
   const [device, setDevice] = useState<"all" | "mobile" | "desktop">("all");
 
   const appKind = listKey === "desktop" ? "desktop" : "mobile";
@@ -68,10 +70,10 @@ export default function SponsorPlacementForm({
     setListKey(next);
     if (next === "trending") {
       setSlot("trending");
-      setAmount(prices.trending ?? 0);
+      setAmount(toUsd(prices.trending ?? 0));
     } else if (slot === "trending") {
       setSlot("list5");
-      setAmount(prices.list5 ?? 0);
+      setAmount(toUsd(prices.list5 ?? 0));
     }
     if (targetType === "app") {
       const first = apps.find((app) => app.kind === (next === "desktop" ? "desktop" : "mobile"));
@@ -81,11 +83,12 @@ export default function SponsorPlacementForm({
 
   function pickSlot(next: SponsorSlotKey) {
     setSlot(next);
-    setAmount(prices[next] ?? 0);
+    setAmount(toUsd(prices[next] ?? 0));
   }
 
   return (
     <form action={addSponsorPlacementAction} className="space-y-3">
+      <input type="hidden" name="currency" value="USD" />
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="sponsorTargetType">
@@ -174,26 +177,28 @@ export default function SponsorPlacementForm({
         </div>
         <div>
           <label className="label" htmlFor="sponsorAmount">
-            Amount charged (₹)
+            Amount charged (USD)
           </label>
           <input
             id="sponsorAmount"
             name="amount"
             type="number"
             min={0}
+            step="0.01"
             value={amount}
             onChange={(event) => setAmount(Number(event.target.value) || 0)}
             className="field"
           />
           <button
             type="button"
-            onClick={() => setAmount(prices[slot] ?? 0)}
+            onClick={() => setAmount(toUsd(prices[slot] ?? 0))}
             className="mt-1 text-[11px] font-semibold text-brand"
           >
             Use slot price ({money(prices[slot] ?? 0, currency, rate)})
           </button>
           <p className="mt-1 text-[10.5px] text-muted">
-            Saved in rupees · shows as {formatConvertedMoney(amount, "USD", rate)} on the public site
+            Charged in USD · shows as {formatConvertedMoney(Math.round(amount * safeRate), "USD", rate)} on the public
+            site
           </p>
         </div>
         <div>

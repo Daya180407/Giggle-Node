@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import AiLogo from "@/components/AiLogo";
 
@@ -15,17 +15,17 @@ const PLACEHOLDERS = [
 type Suggestion = { name: string; slug: string; logo: string; color: string; category: string; score: number };
 type Anchor = { top: number; left: number; width: number };
 
+const subscribeNoop = () => () => {};
+
 export default function HeroSearch() {
   const [index, setIndex] = useState(0);
   const [value, setValue] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const wrapRef = useRef<HTMLFormElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => setMounted(true), []);
 
   /** Anchor the portalled menu to the input, even while the page scrolls. */
   const placeMenu = useCallback(() => {
@@ -41,11 +41,7 @@ export default function HeroSearch() {
 
   useEffect(() => {
     const trimmed = value.trim();
-    if (trimmed.length < 1) {
-      setSuggestions([]);
-      setOpen(false);
-      return;
-    }
+    if (trimmed.length < 1) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       fetch(`/api/search/suggest?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
@@ -119,7 +115,14 @@ export default function HeroSearch() {
             name="q"
             type="search"
             value={value}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setValue(next);
+              if (!next.trim()) {
+                setSuggestions([]);
+                setOpen(false);
+              }
+            }}
             onFocus={() => suggestions.length > 0 && setOpen(true)}
             aria-label="Search AI tools by name, category or task"
             aria-autocomplete="list"

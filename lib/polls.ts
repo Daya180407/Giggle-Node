@@ -27,6 +27,9 @@ export function pollVotesFor(db: DB, pollId: string) {
 /** Cookie listing the polls a guest has voted in, so the card can show "your vote". */
 export const POLL_VOTE_COOKIE = "gn_poll_votes";
 
+/** Stable device id cookie: one vote per device, with or without login. */
+export const POLL_DEVICE_COOKIE = "gn_poll_device";
+
 /** `pollId.optionId|pollId.optionId`; malformed entries are ignored. */
 export function parseGuestVotes(raw: string | null | undefined): Record<string, string> {
   const votes: Record<string, string> = {};
@@ -46,13 +49,18 @@ export function serializeGuestVotes(votes: Record<string, string>): string {
     .join("|");
 }
 
-/** True when this network has already voted in the poll as a guest. */
-export function guestVoted(db: DB, pollId: string, ipHash: string | null | undefined): boolean {
-  if (!ipHash) return false;
+/** True when this device has already voted in the poll (guest or signed in). */
+export function deviceVoted(db: DB, pollId: string, deviceHash: string | null | undefined): boolean {
+  if (!deviceHash) return false;
   return (db.pollVotes ?? []).some(
-    (vote) => vote.pollId === pollId && !vote.userId && vote.ipHash === ipHash,
+    (vote) =>
+      vote.pollId === pollId &&
+      (vote.deviceHash ? vote.deviceHash === deviceHash : !vote.userId && vote.ipHash === deviceHash),
   );
 }
+
+/** Backwards-compatible name used by older callers. */
+export const guestVoted = deviceVoted;
 
 export function myPollVote(db: DB, pollId: string, userId: string | null | undefined) {
   if (!userId) return null;
@@ -87,7 +95,7 @@ export function pollResults(db: DB, poll: Poll): PollResult {
   const leader = [...options].sort((a, b) => b.votes - a.votes)[0];
   return {
     total,
-    voters: new Set(votes.map((vote) => vote.userId ?? vote.ipHash ?? vote.id)).size,
+    voters: new Set(votes.map((vote) => vote.deviceHash ?? vote.userId ?? vote.ipHash ?? vote.id)).size,
     options,
     leaderId: leader && leader.votes > 0 ? leader.id : null,
   };

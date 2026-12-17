@@ -109,7 +109,7 @@ export default function ContributePanel({
         ) : null}
 
         {tab !== "model" ? (
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor={`contrib-usd-${tab}`}>
                 {tab === "pricing" ? "Current price (USD / month)" : "Price (USD / month)"}
@@ -133,12 +133,6 @@ export default function ContributePanel({
                 <input id="contrib-yearly" name="priceYearly" type="number" min={0} step="0.01" className="field" />
               </div>
             ) : null}
-            <div>
-              <label className="label" htmlFor={`contrib-inr-${tab}`}>
-                Price in ₹ (optional)
-              </label>
-              <input id={`contrib-inr-${tab}`} name="priceInr" type="number" min={0} step="1" className="field" />
-            </div>
           </div>
         ) : (
           <div>

@@ -35,6 +35,18 @@ export default async function OwnerDashboardPage() {
           <span className="chip bg-slate-100 text-slate-600">{ownerDrafts(db, owner.id).length} open drafts</span>
           <span className="chip bg-slate-100 text-slate-600">{ais.length} listing(s)</span>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <p className="text-[11px] text-muted">Want more visibility for your listings?</p>
+          <Link
+            href={ais[0] ? `/sponsor?ai=${ais[0].id}#request` : "/sponsor#request"}
+            className="btn btn-primary !py-1.5 text-xs"
+          >
+            Sponsor your Tools →
+          </Link>
+          <Link href="/owner/profile" className="btn btn-ghost !py-1.5 text-xs">
+            Owner profile
+          </Link>
+        </div>
       </section>
 
       <section className="space-y-2">
@@ -65,6 +77,9 @@ export default async function OwnerDashboardPage() {
                   </Link>
                   <Link href={`/ai/${ai.slug}`} className="btn btn-ghost !py-1.5 text-xs">
                     View public page ↗
+                  </Link>
+                  <Link href={`/sponsor?ai=${ai.id}#request`} className="btn btn-ghost !py-1.5 text-xs">
+                    Sponsor this tool →
                   </Link>
                 </div>
               </article>

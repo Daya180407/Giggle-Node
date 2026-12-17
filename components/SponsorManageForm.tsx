@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { updateSponsorBookingAction } from "@/app/actions";
-import { money, sponsorSlotsFor, type SlotAvailabilityMap } from "@/lib/sponsors";
+import { money, sponsorSlotsFor, sponsorTermQuote, SPONSOR_TERMS, type SlotAvailabilityMap, type SponsorTermMonths } from "@/lib/sponsors";
+import { inrFromUsd } from "@/lib/currency";
 import type { SponsorSlotKey } from "@/lib/types";
+import SearchableTargetPicker from "@/components/SearchableTargetPicker";
 
 /**
  * Advertiser self-service editor. The private token in the URL is the identity;
@@ -64,7 +66,15 @@ export default function SponsorManageForm({
   const [target, setTarget] = useState(`${initial.targetType}:${initial.targetId}`);
   const [slot, setSlot] = useState<SponsorSlotKey>(initial.slot);
   const [startDate, setStartDate] = useState(initial.startsAt);
-  const [budget, setBudget] = useState(Math.max(0, initial.budget ?? initial.viewsPurchased));
+  const [budget, setBudget] = useState(() =>
+    Math.max(
+      initial.paid ? 1 : Math.max(1, Math.ceil(minBudget / Math.max(1, rate))),
+      Math.ceil((initial.budget ?? minBudget) / Math.max(1, rate)),
+    ),
+  );
+  const [months, setMonths] = useState<SponsorTermMonths>(
+    initial.days === 365 ? 12 : initial.days === 180 ? 6 : initial.days === 90 ? 3 : 1,
+  );
   const [device, setDevice] = useState<"all" | "mobile" | "desktop">(initial.device ?? "all");
   const [headline, setHeadline] = useState(initial.headline);
   const [body, setBody] = useState(initial.body);
@@ -83,8 +93,11 @@ export default function SponsorManageForm({
     key === "top3" && targetType === "ai" && listKey !== "all" && listKey !== "trending"
       ? (categoryPrices[listKey] ?? prices.top3 ?? 0)
       : (prices[key] ?? 0);
-  const estimate = Math.max(0, Math.round(budget));
-  const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, budget) / chatCpm) * 1000) : 0;
+  const minBudgetUsd = Math.max(1, Math.ceil(minBudget / Math.max(1, rate)));
+  const budgetInr = inrFromUsd(Math.max(0, budget), rate);
+  const estimate = budgetInr;
+  const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, budgetInr) / chatCpm) * 1000) : 0;
+  const termQuote = sponsorTermQuote(quoteFor(slot), months);
 
   function firstFree(nextList: string, choices = sponsorSlotsFor(targetType, nextList)) {
     return choices.find((row) => !(availability[`${nextList}:${row.key}`]?.booked ?? false))?.key ?? choices[0]?.key ?? "list5";
@@ -196,22 +209,14 @@ export default function SponsorManageForm({
           </div>
         )}
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="manageTarget">
-            Which listing?
-          </label>
-          <select
-            id="manageTarget"
-            name="target"
+          <SearchableTargetPicker
+            options={targets}
             value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            className="field"
-          >
-            {targets.map((row) => (
-              <option key={row.value} value={row.value}>
-                {row.label}
-              </option>
-            ))}
-          </select>
+            onChange={setTarget}
+            inputId="manageTarget"
+            label="Which listing? Search and select"
+            requestKind={targetType === "ai" ? "ai" : "app"}
+          />
         </div>
         <div>
           <label className="label" htmlFor="manageDevice">
@@ -257,7 +262,10 @@ export default function SponsorManageForm({
                       </span>
                     ) : null}
                   </span>
-                  <span className="shrink-0 text-[11.5px] font-bold text-ink">≈ {money(quoteFor(row.key), currency, rate)}</span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-[11.5px] font-bold text-ink">{money(quoteFor(row.key), currency, rate)}</span>
+                    <span className="text-[9.5px] text-muted">/ month</span>
+                  </span>
                   <input
                     type="radio"
                     name="slot"
@@ -284,6 +292,49 @@ export default function SponsorManageForm({
               className="field sm:w-52"
             />
           </div>
+          {!initial.paid ? (
+            <div className="rounded-xl border border-line bg-slate-50/70 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Booking length</p>
+              <input type="hidden" name="months" value={months} />
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {SPONSOR_TERMS.map((row) => {
+                  const active = row.months === months;
+                  return (
+                    <button
+                      key={row.months}
+                      type="button"
+                      onClick={() => setMonths(row.months)}
+                      aria-pressed={active}
+                      className={`rounded-xl border px-2.5 py-1.5 text-left transition ${
+                        active ? "border-brand bg-brand-soft" : "border-line bg-white hover:border-indigo-200"
+                      }`}
+                    >
+                      <span className="block text-[11.5px] font-bold text-ink">{row.label}</span>
+                      <span className={`block text-[10px] font-semibold ${row.discountPct > 0 ? "text-emerald-700" : "text-muted"}`}>
+                        {row.discountPct > 0 ? `${row.discountPct}% off` : "No discount"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 space-y-1 rounded-lg border border-line bg-white p-2.5 text-[11px] text-slate-600">
+                <div className="flex justify-between gap-2">
+                  <span>
+                    {money(quoteFor(slot), currency, rate)} × {termQuote.months} month{termQuote.months === 1 ? "" : "s"}
+                  </span>
+                  <span className="font-semibold text-ink">{money(termQuote.base, currency, rate)}</span>
+                </div>
+                <div className="flex justify-between gap-2 text-emerald-700">
+                  <span>Discount ({termQuote.discountPct}%)</span>
+                  <span>{termQuote.discountAmount > 0 ? `− ${money(termQuote.discountAmount, currency, rate)}` : "− $0"}</span>
+                </div>
+                <div className="flex justify-between gap-2 border-t border-line pt-1 font-bold text-ink">
+                  <span>Total for {termQuote.days} days</span>
+                  <span>{money(termQuote.payable, currency, rate)}</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -338,14 +389,14 @@ export default function SponsorManageForm({
           </div>
           <div>
             <label className="label" htmlFor="manageBudget">
-              Budget (₹)
+              Budget (USD)
             </label>
             <input
               id="manageBudget"
               name="budget"
               type="number"
-              min={minBudget}
-              max={100000000}
+              min={minBudgetUsd}
+              max={1000000}
               step={1}
               value={budget}
               onChange={(event) => setBudget(Number(event.target.value) || 0)}
@@ -361,7 +412,7 @@ export default function SponsorManageForm({
           <div className="rounded-xl border border-line bg-slate-50/70 p-2.5 text-[11px] leading-relaxed text-slate-600">
             <p className="font-semibold text-slate-700">Locked rates</p>
             <p className="mt-0.5">
-              ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} per 1000 views · ₹{Math.max(0, chatClickRate).toLocaleString("en-IN")} per click
+              {money(chatCpm, currency, rate)} per 1000 views · {money(chatClickRate, currency, rate)} per click
             </p>
             <p className="text-[10px] text-muted">These rates stay with this campaign. A later rate change applies only to new bookings.</p>
           </div>

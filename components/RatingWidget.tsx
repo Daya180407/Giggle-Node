@@ -57,24 +57,21 @@ export default function RatingWidget({
   const [cons, setCons] = useState(existing?.cons ?? "");
   const [editing, setEditing] = useState(!existing);
   const [locked, setLocked] = useState(false);
-  const [mountTime, setMountTime] = useState<number | null>(null);
-
-  useEffect(() => {
-    setMountTime(Date.now());
-  }, []);
 
   useEffect(() => {
     if (!state.ok) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- return the form to the saved-rating summary after the server action succeeds
     setEditing(false);
     // Pull the saved rating back from the server so the summary is not stale.
     router.refresh();
   }, [state, router]);
 
   useEffect(() => {
-    if (!existing?.lastEditedAt || mountTime === null) return;
-    const elapsed = mountTime - new Date(existing.lastEditedAt).getTime();
-    setLocked(elapsed < 24 * 60 * 60 * 1000);
-  }, [existing?.lastEditedAt, mountTime]);
+    if (!existing?.lastEditedAt) return;
+    // The 24h edit lock depends on the client clock after mount, avoiding a hydration mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLocked(Date.now() - new Date(existing.lastEditedAt).getTime() < 24 * 60 * 60 * 1000);
+  }, [existing?.lastEditedAt]);
 
   const shellClass = embedded ? "" : "card p-5";
   const complete = RATING_CRITERIA.every(({ key }) => scores[key] >= 1);

@@ -69,10 +69,9 @@ export default async function AdminAppearancePage({
             <div>
               <h3 className="text-sm font-bold">Currency</h3>
               <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
-                Every public price — AI starting plans, plan matrix, value board, compare and search cards — is shown in
-                US dollars, converted from the rupee price at the exchange rate below. Razorpay collects the order in
-                INR and the buyer&apos;s bank converts at its live rate, so these dollar figures are estimates, never a
-                1:1 swap.
+                Every price on the public site — AI starting plans, plan matrix, value board, compare and search cards —
+                is shown in US dollars. Internal booking amounts are converted at the exchange rate below, and the
+                buyer&apos;s bank converts at its live rate at checkout.
               </p>
             </div>
             <span className="chip bg-emerald-50 text-emerald-700">$ USD · locked</span>
@@ -80,7 +79,7 @@ export default async function AdminAppearancePage({
           <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)] sm:items-end">
             <div>
               <label className="label" htmlFor="usdRate">
-                Exchange rate — rupees per $1
+                Internal exchange rate (local currency per $1)
               </label>
               <input
                 id="usdRate"
@@ -94,16 +93,14 @@ export default async function AdminAppearancePage({
                 required
               />
               <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
-                Update it when the rupee moves. Every sponsor price and chat rate is saved in rupees: Indian visitors see
-                ₹, other countries see $ converted at this rate. Changing it applies to new bookings only; existing
-                bookings keep their locked price or rates.
+                Used only for internal bookkeeping and conversions. Public prices are always shown in USD. Changing it
+                applies to new bookings only; existing bookings keep their locked price or rates.
               </p>
             </div>
             <div className="rounded-xl border border-line bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-              Example: a ₹15,000 booking shows as{" "}
-              <strong className="text-ink">{formatConvertedMoney(15000, "USD", appearance.usdRate)}</strong> to visitors
-              outside India (Indian visitors see ₹15,000). The order is charged in INR; the card issuer does the live
-              conversion.
+              Example: an internal booking amount of 15,000 shows as{" "}
+              <strong className="text-ink">{formatConvertedMoney(15000, "USD", appearance.usdRate)}</strong> to every
+              visitor. Your card issuer converts at its live rate at checkout.
             </div>
           </div>
         </section>

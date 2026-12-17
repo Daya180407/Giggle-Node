@@ -46,7 +46,7 @@ import { CATEGORIES, getCategories, slugifyCategory } from "@/lib/categories";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { parseCsv } from "@/lib/csv";
 import { criteriaOverall, readCriteria } from "@/lib/criteria";
-import { displayCurrency, inrPerUsd } from "@/lib/currency";
+import { displayCurrency, inrFromUsd, inrPerUsd } from "@/lib/currency";
 import { findBadWord, hashIp, isBlockedIp, normalizeIpList, normalizeWordList } from "@/lib/guard";
 import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 import { pushNotification, queueEmail, renderTemplate } from "@/lib/notify";
@@ -82,12 +82,15 @@ import {
   sponsorManagePath,
   sponsorPrices,
   sponsorQuote,
+  sponsorTerm,
+  sponsorTermQuote,
   sponsorToday,
 } from "@/lib/sponsors";
-import { parseGuestVotes, POLL_VOTE_COOKIE, pollIsOpen, serializeGuestVotes } from "@/lib/polls";
+import { parseGuestVotes, POLL_DEVICE_COOKIE, POLL_VOTE_COOKIE, pollIsOpen, serializeGuestVotes } from "@/lib/polls";
 import { PAGE_SLUGS } from "@/lib/pages";
 import { ALL_AREAS, canAccess, isStaffRole, resolveRoles, type AdminArea } from "@/lib/roles";
 import { AI_SEARCH_PROMPT, DEFAULT_SITE_SETTINGS, getSiteSettings } from "@/lib/settings";
+import { legacyPromoBookings, normalizePromoBookings, promoBookingConflict } from "@/lib/promo-shelf";
 import { classifyWithProvider, providerHasKey } from "@/lib/ai-search";
 import { flushPendingWrites, mutateDb, readDb, refreshDb, uid } from "@/lib/store";
 import { buildView, rankedAis } from "@/lib/rank";
@@ -105,6 +108,7 @@ import type {
   PostStatus,
   PostType,
   PriceType,
+  PromoBooking,
   Rating,
   RatingStatus,
   SponsorSlotKey,
@@ -152,7 +156,6 @@ function optionalNumber(value: FormDataEntryValue | null): number | null {
 function readPlans(formData: FormData): SubscriptionPlan[] {
   const names = formData.getAll("planName").map(String);
   const prices = formData.getAll("planPrice").map(String);
-  const pricesInr = formData.getAll("planPriceInr").map(String);
   const yearly = formData.getAll("planYearly").map(String);
   const notes = formData.getAll("planNote").map(String);
   const plans: SubscriptionPlan[] = [];
@@ -165,14 +168,14 @@ function readPlans(formData: FormData): SubscriptionPlan[] {
     if (seen.has(key)) return;
     seen.add(key);
     const monthly = Math.max(0, Number(prices[index] ?? 0) || 0);
-    const monthlyInr = Math.max(0, Number(pricesInr[index] ?? 0) || 0);
     const yearlyPrice = Math.max(0, Number(yearly[index] ?? 0) || 0);
     plans.push({
       id: `plan_${slugify(name)}`,
       name,
       priceMonthly: Math.round(monthly * 100) / 100,
       priceYearly: yearlyPrice > 0 ? Math.round(yearlyPrice * 100) / 100 : null,
-      priceInr: monthlyInr > 0 ? Math.round(monthlyInr) : null,
+      // Legacy optional field: UI prices are USD; keep it null until needed.
+      priceInr: null,
       note: (notes[index] ?? "").trim().slice(0, 140),
     });
   });
@@ -502,7 +505,10 @@ export async function saveAiAction(formData: FormData) {
           ],
       plans: readPlans(formData),
       planPrice: Number(formData.get("startPrice") ?? 0) || 0,
-      planPriceInr: Number(formData.get("startPriceInr") ?? 0) || 0,
+      planPriceInr: inrFromUsd(
+        Number(formData.get("startPrice") ?? 0) || 0,
+        inrPerUsd(getSiteSettings(db).appearance),
+      ),
       unitCost: Number(formData.get("unitCost") ?? 0) || 0,
       platforms: formData
         .getAll("platforms")
@@ -1367,10 +1373,16 @@ export async function saveChatAdCpmAction(formData: FormData) {
  */
 export async function saveChatAdRatesAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
-  const viewRate = Math.round(Number(formData.get("viewRate") ?? 0));
-  const clickRate = Math.round(Number(formData.get("clickRate") ?? 0));
-  const minBudget = Math.round(Number(formData.get("minBudget") ?? 0));
-  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
+  const rate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const usdInput = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+  const toInr = (name: string) => {
+    const raw = Number(formData.get(name) ?? 0);
+    return Number.isFinite(raw) && usdInput ? inrFromUsd(raw, rate) : Math.round(raw);
+  };
+  const viewRate = toInr("viewRate");
+  const clickRate = toInr("clickRate");
+  const minBudget = toInr("minBudget");
+  const dailyCap = toInr("dailyCap");
   if (!Number.isFinite(viewRate) || viewRate < 0 || viewRate > 100000) redirect("/admin/ads?error=viewrate");
   if (!Number.isFinite(clickRate) || clickRate < 0 || clickRate > 100000) redirect("/admin/ads?error=clickrate");
   if (!Number.isFinite(minBudget) || minBudget < 1 || minBudget > 10000000) redirect("/admin/ads?error=minbudget");
@@ -1385,7 +1397,7 @@ export async function saveChatAdRatesAction(formData: FormData) {
       admin,
       "chat ad rates",
       "Chat view + click rates",
-      `₹${viewRate}/1000 views · ₹${clickRate}/click · min budget ₹${minBudget} · daily cap ₹${dailyCap || "off"}. New bookings only.`,
+      `${money(viewRate, "USD", rate)}/1000 views · ${money(clickRate, "USD", rate)}/click · min budget ${money(minBudget, "USD", rate)} · daily cap ${dailyCap ? money(dailyCap, "USD", rate) : "off"}. New bookings only.`,
     );
   });
   revalidatePath("/admin/ads");
@@ -1456,7 +1468,14 @@ export async function creditAdWalletAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const email = String(formData.get("email") ?? "").trim().slice(0, 160);
   const name = String(formData.get("name") ?? "").trim().slice(0, 90);
-  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  const walletRate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const rawWalletAmount = Number(formData.get("amount") ?? 0);
+  const walletUsd = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+  const amount = walletUsd && Number.isFinite(rawWalletAmount)
+    ? rawWalletAmount < 0
+      ? -inrFromUsd(Math.abs(rawWalletAmount), walletRate)
+      : inrFromUsd(rawWalletAmount, walletRate)
+    : Math.round(rawWalletAmount);
   const note = String(formData.get("note") ?? "").trim().slice(0, 160) || "Admin wallet adjustment";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000000) {
     redirect("/admin/ads?error=wallet");
@@ -1481,7 +1500,7 @@ export async function creditAdWalletAction(formData: FormData) {
         });
       }
     }
-    logAdminAction(db, admin, "wallet adjusted", email, `${amount > 0 ? "+" : "-"}₹${Math.abs(amount)} Ad Credits · ${note}`);
+    logAdminAction(db, admin, "wallet adjusted", email, `${amount > 0 ? "+" : "-"}${money(Math.abs(amount), "USD", walletRate)} Ad Credits · ${note}`);
   });
   revalidatePath("/admin/ads");
   redirect("/admin/ads?saved=wallet");
@@ -1498,6 +1517,7 @@ export async function restartChatAdAction(formData: FormData) {
   let problem = "";
   mutateDb((db) => {
     const old = id ? (db.chatAds ?? []).find((row) => row.id === id) : undefined;
+    const restartRate = inrPerUsd(getSiteSettings(db).appearance);
     const tokenRequest = token ? (db.sponsorRequests ?? []).find((row) => row.manageToken === token) : undefined;
     const source = old ?? (tokenRequest?.chatAdId ? (db.chatAds ?? []).find((row) => row.id === tokenRequest.chatAdId) : undefined);
     if (!source) {
@@ -1586,14 +1606,14 @@ export async function restartChatAdAction(formData: FormData) {
       request.price = budget;
       request.status = "approved";
       request.paymentStatus = "paid";
-      request.note = `${request.note ? `${request.note} · ` : ""}Restarted at new rate ₹${rates.viewRate}/1000 + ₹${rates.clickRate}/click`;
+      request.note = `${request.note ? `${request.note} · ` : ""}Restarted at new rate ${money(rates.viewRate, "USD", restartRate)}/1000 + ${money(rates.clickRate, "USD", restartRate)}/click`;
     }
     logAdminAction(
       db,
       admin,
       "chat ad restarted",
       `${source.name}`,
-      `New rate ₹${rates.viewRate}/1000 views + ₹${rates.clickRate}/click · wallet budget ₹${budget.toLocaleString("en-IN")}`,
+      `New rate ${money(rates.viewRate, "USD", restartRate)}/1000 views + ${money(rates.clickRate, "USD", restartRate)}/click · wallet budget ${money(budget, "USD", restartRate)}`,
     );
   });
   if (token) {
@@ -1611,10 +1631,19 @@ export async function saveChatAdAction(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim().slice(0, 160);
   const ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
   const rawUrl = String(formData.get("url") ?? "").trim();
-  const budget = Math.round(Number(formData.get("budget") ?? 0));
-  const viewRate = Math.round(Number(formData.get("viewRate") ?? formData.get("cpm") ?? chatAdCpm(readDb())));
-  const clickRate = Math.round(Number(formData.get("clickRate") ?? chatAdClickRate(readDb())));
-  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
+  const adminRate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const usdInput = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+  const readMoney = (name: string, fallback: number) => {
+    const entry = formData.get(name);
+    if (entry == null || entry === "") return fallback;
+    const raw = Number(entry);
+    if (!Number.isFinite(raw)) return raw;
+    return usdInput ? inrFromUsd(raw, adminRate) : Math.round(raw);
+  };
+  const budget = readMoney("budget", 0);
+  const viewRate = Math.round(readMoney("viewRate", readMoney("cpm", chatAdCpm(readDb()))));
+  const clickRate = Math.round(readMoney("clickRate", chatAdClickRate(readDb())));
+  const dailyCap = readMoney("dailyCap", 0);
   const device = sponsorDevice(formData);
   const days = Math.round(Number(formData.get("days") ?? 0));
   const startsAtRaw = String(formData.get("startsAt") ?? "").trim();
@@ -1688,7 +1717,7 @@ export async function saveChatAdAction(formData: FormData) {
       admin,
       "chat ad created",
       `${name} · ${ai?.name ?? app?.name ?? targetId}`,
-      `₹${budget.toLocaleString("en-IN")} wallet budget · ₹${viewRate}/1000 views + ₹${clickRate}/click · ${device}${startsAt ? ` · starts ${startsAt}` : ""}`,
+      `${money(budget, "USD", adminRate)} wallet budget · ${money(viewRate, "USD", adminRate)}/1000 views + ${money(clickRate, "USD", adminRate)}/click · ${device}${startsAt ? ` · starts ${startsAt}` : ""}`,
     );
   });
 
@@ -1719,7 +1748,7 @@ export async function toggleChatAdAction(formData: FormData) {
       admin,
       ad.active ? "chat ad resumed" : "chat ad paused",
       ad.name,
-      `${ad.viewsServed.toLocaleString("en-IN")} views served · ₹${chatAdTerms(ad).spent.toLocaleString("en-IN")} spent`,
+      `${ad.viewsServed.toLocaleString("en-IN")} views served · ${money(chatAdTerms(ad).spent, "USD", inrPerUsd(getSiteSettings(db).appearance))} spent`,
     );
   });
   revalidatePath("/admin/ads");
@@ -1777,9 +1806,11 @@ export async function deleteChatAdAction(formData: FormData) {
 export async function topUpChatAdAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const id = String(formData.get("id") ?? "");
-  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  const topRate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const rawTop = Number(formData.get("amount") ?? 0);
+  const topUsd = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+  const amount = topUsd && Number.isFinite(rawTop) ? inrFromUsd(rawTop, topRate) : Math.round(rawTop);
   if (!Number.isFinite(amount) || amount < 1 || amount > CHAT_AD_MAX_BUDGET) redirect("/admin/ads?error=budget");
-  let problem = "";
   mutateDb((db) => {
     const ad = (db.chatAds ?? []).find((row) => row.id === id);
     if (!ad) return;
@@ -1809,15 +1840,14 @@ export async function topUpChatAdAction(formData: FormData) {
         admin,
         "chat ad restarted",
         ad.name,
-        `New rate ₹${rates.viewRate}/1000 views + ₹${rates.clickRate}/click · budget ₹${amount.toLocaleString("en-IN")}`,
+        `New rate ${money(rates.viewRate, "USD", topRate)}/1000 views + ${money(rates.clickRate, "USD", topRate)}/click · budget ${money(amount, "USD", topRate)}`,
       );
       return;
     }
     ad.budget = roundAdMoney((Number(ad.budget) || 0) + amount);
     ad.active = true;
-    logAdminAction(db, admin, "chat ad budget added", ad.name, `+₹${amount.toLocaleString("en-IN")} · same locked rate`);
+    logAdminAction(db, admin, "chat ad budget added", ad.name, `+${money(amount, "USD", topRate)} · same locked rate`);
   });
-  void problem;
   revalidatePath("/admin/ads");
   revalidatePath("/community");
   redirect("/admin/ads?saved=campaign");
@@ -2569,7 +2599,10 @@ export async function toggleAiFlagAction(formData: FormData) {
 export async function saveSponsorshipAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const id = String(formData.get("id") ?? "");
-  const amount = Number(formData.get("sponsorAmount") ?? 0);
+  const dealRate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const rawDeal = Number(formData.get("sponsorAmount") ?? 0);
+  const dealUsd = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+  const amount = dealUsd && Number.isFinite(rawDeal) ? inrFromUsd(rawDeal, dealRate) : rawDeal;
   const days = Number(formData.get("sponsorDays") ?? 0);
   const affiliateRaw = String(formData.get("affiliateUrl") ?? "").trim();
   const sponsored = formData.get("sponsored") === "on";
@@ -2591,7 +2624,7 @@ export async function saveSponsorshipAction(formData: FormData) {
       admin,
       sponsored ? "sponsorship on" : "sponsorship off",
       `AI: ${ai.name}`,
-      `${ai.sponsorAmount ? `₹${ai.sponsorAmount}` : "no amount"}${ai.sponsorUntil ? ` until ${ai.sponsorUntil}` : ""}${ai.affiliateUrl ? " · affiliate set" : ""}`,
+      `${ai.sponsorAmount ? money(ai.sponsorAmount, "USD", dealRate) : "no amount"}${ai.sponsorUntil ? ` until ${ai.sponsorUntil}` : ""}${ai.affiliateUrl ? " · affiliate set" : ""}`,
     );
   });
   revalidatePath("/");
@@ -2650,10 +2683,13 @@ function sponsorUntil(formData: FormData): string | null {
 export async function saveSponsorPricesAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   mutateDb((db) => {
+    const rate = inrPerUsd(getSiteSettings(db).appearance);
+    const usdInput = String(formData.get("currency") ?? "USD").toUpperCase() !== "INR";
+    const toInr = (value: number) => (usdInput ? inrFromUsd(value, rate) : Math.round(value));
     const prices: Partial<Record<SponsorSlotKey, number>> = {};
     for (const key of SPONSOR_SLOT_KEYS) {
       const value = Number(formData.get(`price_${key}`) ?? 0);
-      prices[key] = Number.isFinite(value) && value > 0 ? Math.min(100000000, Math.round(value)) : 0;
+      prices[key] = Number.isFinite(value) && value > 0 ? Math.min(100000000, toInr(value)) : 0;
     }
     db.sponsorPrices = prices;
 
@@ -2666,7 +2702,7 @@ export async function saveSponsorPricesAction(formData: FormData) {
       const slug = key.slice("cat_".length);
       const amount = Number(value);
       categoryPrices[slug] =
-        Number.isFinite(amount) && amount > 0 ? Math.min(100000000, Math.round(amount)) : (previous[slug] ?? prices.top3);
+        Number.isFinite(amount) && amount > 0 ? Math.min(100000000, toInr(amount)) : (previous[slug] ?? prices.top3);
     }
     db.sponsorCategoryPrices = categoryPrices;
 
@@ -2675,7 +2711,7 @@ export async function saveSponsorPricesAction(formData: FormData) {
       admin,
       "sponsor rates",
       "Sponsored slots",
-      `${SPONSOR_SLOTS.map((slot) => `${slot.short}: ${money(prices[slot.key] ?? 0)}`).join(" · ")} · ${Object.keys(categoryPrices).length} category prices`,
+      `${SPONSOR_SLOTS.map((slot) => `${slot.short}: ${money(prices[slot.key] ?? 0, "USD", rate)}`).join(" · ")} · ${Object.keys(categoryPrices).length} category prices`,
     );
   });
   revalidatePath("/admin/sponsors");
@@ -2686,7 +2722,9 @@ export async function saveSponsorPricesAction(formData: FormData) {
 export async function addSponsorPlacementAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const slot = String(formData.get("slot") ?? "") as SponsorSlotKey;
-  const amount = sponsorAmount(formData);
+  const placementRate = inrPerUsd(getSiteSettings(readDb()).appearance);
+  const rawPlacementAmount = sponsorAmount(formData);
+  const amount = String(formData.get("currency") ?? "USD").toUpperCase() === "USD" ? inrFromUsd(rawPlacementAmount, placementRate) : rawPlacementAmount;
   const device = sponsorDevice(formData);
   const startsAt = sponsorStartDay(formData.get("startsAt"));
   const days = Math.max(1, Math.min(SPONSOR_MAX_DAYS, Math.round(Number(formData.get("days") ?? 30) || 30)));
@@ -2951,8 +2989,8 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
   const ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
   const rawUrl = String(formData.get("url") ?? "").trim();
   const device = sponsorDevice(formData);
-  const budget = Math.round(Number(formData.get("budget") ?? 0));
-  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
+  const inputCurrency = String(formData.get("currency") ?? "USD").toUpperCase();
+  const requestedMonths = Math.round(Number(formData.get("months") ?? 1));
   const requestedDays = Math.round(Number(formData.get("days") ?? 0));
 
   if (company.length < 2) return { ok: false, error: "Please enter your company or product name." };
@@ -2971,6 +3009,14 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
   // Another instance may have just saved a price or a booking; read the latest document.
   const db = await refreshDb(2000);
   const bookingSettings = getSiteSettings(db);
+  const formRate = inrPerUsd(bookingSettings.appearance);
+  const toBudgetInr = (value: FormDataEntryValue | null) => {
+    const raw = Math.max(0, Number(value ?? 0));
+    if (!Number.isFinite(raw)) return 0;
+    return inputCurrency === "USD" ? inrFromUsd(raw, formRate) : Math.round(raw);
+  };
+  const budget = toBudgetInr(formData.get("budget"));
+  const dailyCap = toBudgetInr(formData.get("dailyCap"));
   if (kind === "placement" && !bookingSettings.slotBookingOpen) {
     return {
       ok: false,
@@ -2989,7 +3035,7 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
 
   let listKey = "chat";
   let slot: SponsorSlotKey = "list5";
-  let days = 30;
+  let days = sponsorTerm(requestedMonths).days;
   let price = 0;
   let viewRate = 0;
   let clickRate = 0;
@@ -3014,6 +3060,8 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
         };
       }
     }
+    const term = sponsorTermQuote(sponsorQuote(db, slot, listKey), requestedMonths);
+    days = term.days;
     // A slot holds up to 3 bookings at once. Sell only when a seat is free.
     const seat = slotSeatInfo(db, target.targetType, listKey, slot, startsAt, days);
     if (seat.full) {
@@ -3027,16 +3075,19 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
         }`,
       };
     }
-    price = sponsorQuote(db, slot, listKey);
+    price = term.payable;
     until = bookingEndDate(startsAt, days);
   } else {
     const rates = chatAdRates(db);
     if (rates.viewRate <= 0) return { ok: false, error: "Chat campaign pricing is not set yet. Please contact us." };
     if (!Number.isFinite(budget) || budget < rates.minBudget || budget > CHAT_AD_MAX_BUDGET) {
-      return { ok: false, error: `Budget must be at least ₹${rates.minBudget.toLocaleString("en-IN")} and at most ₹${CHAT_AD_MAX_BUDGET.toLocaleString("en-IN")}.` };
+      return {
+        ok: false,
+        error: `Budget must be at least ${money(rates.minBudget, "USD", formRate)} and at most ${money(CHAT_AD_MAX_BUDGET, "USD", formRate)}.`,
+      };
     }
     if (!Number.isFinite(dailyCap) || dailyCap < 0 || dailyCap > 100000000) {
-      return { ok: false, error: "Daily cap must be 0 (off) or a valid rupee amount." };
+      return { ok: false, error: "Daily cap must be 0 (off) or a valid USD amount." };
     }
     // Rates are locked into this request: later rate changes only touch new bookings.
     viewRate = rates.viewRate;
@@ -3062,7 +3113,9 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       row.email.toLowerCase() === email.toLowerCase() &&
       row.targetId === target.targetId &&
       (row.kind ?? "placement") === kind &&
-      (kind === "chat" ? Math.round(row.budget ?? row.price ?? 0) === budget && (row.topUpAdId ?? "") === "" : row.slot === slot && row.listKey === listKey),
+      (kind === "chat"
+        ? Math.round(row.budget ?? row.price ?? 0) === budget && (row.topUpAdId ?? "") === ""
+        : row.slot === slot && row.listKey === listKey && Math.round(row.days ?? 30) === days),
   );
   if (duplicate) {
     const openPayment = (db.payments ?? []).find(
@@ -3124,8 +3177,8 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       title: `New self-serve booking: ${company}`,
       body:
         kind === "chat"
-          ? `${contactName} booked ₹${budget.toLocaleString("en-IN")} chat budget for ${target.targetName} at ₹${viewRate.toLocaleString("en-IN")}/1000 views + ₹${clickRate.toLocaleString("en-IN")}/click — ${money(price, quoteCurrency, quoteRate)}.`
-          : `${contactName} booked ${target.targetName} at ${slotMeta(slot)?.short ?? slot} (${device}) — ${money(price, quoteCurrency, quoteRate)}.`,
+          ? `${contactName} booked ${money(budget, "USD", quoteRate)} chat budget for ${target.targetName} at ${money(viewRate, "USD", quoteRate)}/1000 views + ${money(clickRate, "USD", quoteRate)}/click.`
+          : `${contactName} booked ${target.targetName} at ${slotMeta(slot)?.short ?? slot} (${device}) for ${days} days — ${money(price, quoteCurrency, quoteRate)}.`,
       href: online ? "/admin/payments" : "/admin/sponsors",
       kind: "system",
       audience: "staff",
@@ -3140,8 +3193,8 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
   return {
     ok: true,
     message: online
-      ? `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Pay online and it goes live automatically the moment Razorpay confirms the payment — no admin step. Razorpay charges in rupees; your card issuer converts at its live rate.`
-      : `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Open the checkout page to pay with UPI, a card or a wallet. The booking goes live as soon as the gateway confirms the payment.`,
+      ? `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Pay online and it goes live automatically the moment the payment gateway confirms the payment — no admin step. Prices are in USD; your card issuer converts at its live rate.`
+      : `${kind === "chat" ? "Chat campaign" : "Placement"} saved. Quoted price: ${quoted}. Open the checkout page for payment details. Once the payment is confirmed, an admin approves the booking and it goes live.`,
     payUrl: createdPaymentId ? `/checkout/${createdPaymentId}` : undefined,
     manageUrl: sponsorManagePath(manageToken),
   };
@@ -3206,9 +3259,15 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
       const ai = db.ai.find((row) => row.id === target!.targetId);
       if (ai && ai.category !== listKey) redirect(`${back}?error=category`);
     }
+    if (!paid) {
+      const requestedMonths = Math.round(Number(formData.get("months") ?? 0));
+      const currentMonths = days === 365 ? 12 : days === 180 ? 6 : days === 90 ? 3 : 1;
+      const term = sponsorTermQuote(sponsorQuote(db, slot, listKey), requestedMonths > 0 ? requestedMonths : currentMonths);
+      days = term.days;
+      price = term.payable;
+    }
     const seat = slotSeatInfo(db, target!.targetType, listKey, slot, startsAt, days, placement?.id ?? null);
     if (seat.full) redirect(`${back}?error=slot`);
-    if (!paid) price = sponsorQuote(db, slot, listKey);
     until = bookingEndDate(startsAt, days);
   } else {
     headline = String(formData.get("headline") ?? "").trim().slice(0, 80);
@@ -3218,7 +3277,10 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
     if (headline.length < 4 || body.length < 4) redirect(`${back}?error=creative`);
     if (url && !/^https?:\/\//i.test(url)) redirect(`${back}?error=url`);
     if (!paid) {
-      const nextBudget = Math.round(Number(formData.get("budget") ?? budget));
+      const updateRate = inrPerUsd(getSiteSettings(db).appearance);
+      const updateCurrency = String(formData.get("currency") ?? "USD").toUpperCase();
+      const rawBudget = Math.max(0, Number(formData.get("budget") ?? budget));
+      const nextBudget = updateCurrency === "USD" ? inrFromUsd(rawBudget, updateRate) : Math.round(rawBudget);
       const minBudget = chatAdMinBudget(db);
       if (!Number.isFinite(nextBudget) || nextBudget < minBudget || nextBudget > CHAT_AD_MAX_BUDGET) {
         redirect(`${back}?error=budget`);
@@ -3323,15 +3385,18 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
 export async function requestChatTopUpAction(formData: FormData): Promise<void> {
   const token = String(formData.get("token") ?? "").trim();
   const back = sponsorManagePath(token);
-  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  const rawAmount = Math.max(0, Number(formData.get("amount") ?? 0));
+  const topUpCurrency = String(formData.get("currency") ?? "USD").toUpperCase();
   await refreshDb(0);
   const db = readDb();
   const request = (db.sponsorRequests ?? []).find((row) => row.manageToken === token);
   if (!request || request.kind !== "chat") redirect("/sponsor?error=manage");
   const chatAd = request!.chatAdId ? (db.chatAds ?? []).find((row) => row.id === request!.chatAdId) : undefined;
   if (!chatAd) redirect(`${back}?error=live`);
-  if (!Number.isFinite(amount) || amount < 1 || amount > CHAT_AD_MAX_BUDGET) redirect(`${back}?error=budget`);
   const settings = getSiteSettings(db);
+  const topUpRate = inrPerUsd(settings.appearance);
+  const amount = topUpCurrency === "USD" ? inrFromUsd(rawAmount, topUpRate) : Math.round(rawAmount);
+  if (!Number.isFinite(amount) || amount < 1 || amount > CHAT_AD_MAX_BUDGET) redirect(`${back}?error=budget`);
   const country = await requestCountry();
   const online = onlinePaymentsEnabled(settings.payments);
   const paymentId = uid("pay");
@@ -3387,7 +3452,7 @@ export async function requestChatTopUpAction(formData: FormData): Promise<void> 
     createdPaymentId = payment?.id ?? null;
     pushNotification(draft, {
       title: `Chat budget added: ${topUp.company}`,
-      body: `${topUp.contactName} added ₹${amount.toLocaleString("en-IN")} to ${ad.name}.`,
+      body: `${topUp.contactName} added ${money(amount, "USD", topUpRate)} to ${ad.name}.`,
       href: "/admin/ads",
       kind: "system",
       audience: "staff",
@@ -3437,7 +3502,7 @@ export async function savePaymentSettingsAction(formData: FormData) {
 
   // Razorpay collects in rupees and converts for the buyer's card at its live
   // rate, so the ledger stays in INR even though the site prices in dollars.
-  const currency: "INR" = "INR";
+  const currency = "INR" as const;
   const cashfreeMode = formData.get("cashfreeMode") === "production" ? "production" : "sandbox";
   const refundMode = formData.get("cashfreeRefundMode") === "auto" ? "auto" : "approval";
   const orderExpiryMinutes = Math.min(
@@ -3981,6 +4046,31 @@ export async function saveHomepageAction(formData: FormData) {
     const showPromotions = formData.get("showPromotions") === "on";
     const promoHeading = String(formData.get("promoHeading") ?? "").trim().slice(0, 80);
     const promoSubtitle = String(formData.get("promoSubtitle") ?? "").trim().slice(0, 200);
+    const rawPromoPrice = Number(formData.get("promoSpotPrice"));
+    const promoRate = inrPerUsd(settings.appearance);
+    const promoSpotPrice =
+      Number.isFinite(rawPromoPrice) && rawPromoPrice >= 0
+        ? inrFromUsd(rawPromoPrice, promoRate)
+        : settings.promoSpotPrice;
+    const storedBookings = Array.isArray(db.settings?.promoBookings)
+      ? normalizePromoBookings(db.settings.promoBookings)
+      : legacyPromoBookings(settings.promoAiIds);
+    // Old pages may still post promoPick cards; fold them into row bookings so
+    // nothing picked before this feature existed disappears.
+    const promoBookings = storedBookings.length || !promoPicks.length
+      ? storedBookings
+      : promoPicks.map((aiId, index) => ({
+          id: `prb_legacy_${index + 1}`,
+          aiId,
+          row: (index + 1) as 1 | 2 | 3,
+          slot: 1 as const,
+          startsAt: null,
+          endsAt: null,
+          amount: 0,
+          paid: false,
+          active: true,
+          createdAt: new Date().toISOString(),
+        }));
     const champions: Record<string, string> = {};
     for (const [key, value] of formData.entries()) {
       if (!key.startsWith("champion_")) continue;
@@ -3997,7 +4087,9 @@ export async function saveHomepageAction(formData: FormData) {
       trendingAiIds: trending,
       compareAiIds: compare,
       showPromotions,
-      promoAiIds: promoPicks,
+      promoAiIds: [],
+      promoSpotPrice,
+      promoBookings,
       promoHeading: promoHeading || settings.promoHeading,
       promoSubtitle: promoSubtitle || settings.promoSubtitle,
       championOverrides: champions,
@@ -4010,13 +4102,112 @@ export async function saveHomepageAction(formData: FormData) {
       admin,
       "updated",
       "Homepage controls",
-      `${trending.length} manual trending · ${compare.length} compare picks · promo shelf ${showPromotions ? "on" : "off"} with ${promoPicks.length} picks · ${Object.keys(champions).length} champions`,
+      `${trending.length} manual trending · ${compare.length} compare picks · promo shelf ${showPromotions ? "on" : "off"} (${promoBookings.length} bookings, spot ${money(promoSpotPrice, "USD", promoRate)}) · ${Object.keys(champions).length} champions`,
     );
   });
   revalidatePath("/");
   revalidatePath("/compare");
   revalidatePath("/finder");
   redirect("/admin/homepage?saved=1");
+}
+
+/** Create or update one Paid AI picks shelf booking (row 1–3, slot 1–3). */
+export async function savePromoBookingAction(formData: FormData) {
+  const admin = await assertAdmin("homepage");
+  const failure = mutateDb((db) => {
+    const settings = getSiteSettings(db);
+    const knownAi = new Set(db.ai.filter((ai) => !ai.hidden).map((ai) => ai.id));
+    const id = String(formData.get("id") ?? "").trim();
+    const aiId = String(formData.get("aiId") ?? "").trim();
+    const row = Number(formData.get("row"));
+    const slot = Number(formData.get("slot"));
+    if (![1, 2, 3].includes(row)) return "row";
+    if (![1, 2, 3].includes(slot)) return "slot";
+    if (!knownAi.has(aiId)) return "ai";
+    const amountRaw = String(formData.get("amount") ?? "").trim();
+    const amountParsed = Number(amountRaw);
+    if (!amountRaw || !Number.isFinite(amountParsed) || amountParsed < 0) return "price";
+    const bookingRate = inrPerUsd(settings.appearance);
+    const amount = String(formData.get("currency") ?? "USD").toUpperCase() === "USD" ? inrFromUsd(amountParsed, bookingRate) : amountParsed;
+    const validDate = (value: string) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(new Date(`${value}T00:00:00`).getTime());
+    const startsRaw = String(formData.get("startsAt") ?? "").trim();
+    const endsRaw = String(formData.get("endsAt") ?? "").trim();
+    if (startsRaw && !validDate(startsRaw)) return "date";
+    if (endsRaw && !validDate(endsRaw)) return "date";
+    if (startsRaw && endsRaw && endsRaw < startsRaw) return "date";
+    const startsAt = startsRaw || null;
+    const endsAt = endsRaw || null;
+    const paid = formData.get("paid") === "on";
+    const active = formData.get("active") === "on";
+    const current = Array.isArray(db.settings?.promoBookings)
+      ? normalizePromoBookings(db.settings.promoBookings)
+      : legacyPromoBookings(settings.promoAiIds);
+    const existing = id ? current.find((booking) => booking.id === id) : undefined;
+    if (id && !existing) return "notfound";
+    const now = new Date().toISOString();
+    const next: PromoBooking = {
+      id: existing?.id ?? uid("prb"),
+      aiId,
+      row: row as 1 | 2 | 3,
+      slot: slot as 1 | 2 | 3,
+      startsAt,
+      endsAt,
+      amount: Math.round(amount),
+      paid,
+      active,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    if (active && current.some((booking) => promoBookingConflict(booking, next))) return "conflict";
+    const list = existing ? current.map((booking) => (booking.id === next.id ? next : booking)) : [...current, next];
+    db.settings = {
+      ...settings,
+      promoAiIds: [],
+      promoBookings: list,
+      updatedAt: now,
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      existing ? "updated promo shelf booking" : "created promo shelf booking",
+      `${next.aiId} · row ${next.row} slot ${next.slot}`,
+      `${money(next.amount, "USD", bookingRate)} · ${paid ? "paid" : "unpaid"} · ${active ? "active" : "paused"}`,
+    );
+    return "";
+  });
+  if (failure) redirect(`/admin/homepage?promoError=${failure}#promo-bookings`);
+  revalidatePath("/");
+  revalidatePath("/admin/homepage");
+  redirect(`/admin/homepage?saved=${formData.get("id") ? "booking-updated" : "booking-created"}#promo-bookings`);
+}
+
+/** Remove one Paid AI picks shelf booking. */
+export async function deletePromoBookingAction(formData: FormData) {
+  const admin = await assertAdmin("homepage");
+  const id = String(formData.get("id") ?? "").trim();
+  const failure = mutateDb((db) => {
+    const settings = getSiteSettings(db);
+    const current = Array.isArray(db.settings?.promoBookings)
+      ? normalizePromoBookings(db.settings.promoBookings)
+      : legacyPromoBookings(settings.promoAiIds);
+    const target = current.find((booking) => booking.id === id);
+    if (!target) return "notfound";
+    db.settings = {
+      ...settings,
+      promoAiIds: [],
+      promoBookings: current.filter((booking) => booking.id !== id),
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(db, admin, "deleted promo shelf booking", `${target.aiId} · row ${target.row} slot ${target.slot}`, "Removed from the homepage shelf");
+    return "";
+  });
+  if (failure) redirect(`/admin/homepage?promoError=${failure}#promo-bookings`);
+  revalidatePath("/");
+  revalidatePath("/admin/homepage");
+  redirect("/admin/homepage?saved=booking-deleted#promo-bookings");
 }
 
 /* --------------------------- admin password --------------------------- */
@@ -4974,7 +5165,7 @@ export async function saveAppearanceAction(formData: FormData) {
       admin,
       "updated",
       "Appearance",
-      `${currency} · ${theme} theme · ${accent} accent · ₹${usdRate ?? settings.appearance.usdRate}/$1${logoImage ? " · custom logo" : ""}`,
+      `${currency} · ${theme} theme · ${accent} accent · ${usdRate ?? settings.appearance.usdRate} local per $1${logoImage ? " · custom logo" : ""}`,
     );
   });
   revalidatePath("/");
@@ -5186,6 +5377,8 @@ function notifyPriceWatchers(db: DB, ai: { id: string; name: string; slug: strin
 }
 
 export async function submitToolAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Please sign in to submit an AI tool." };
   const name = String(formData.get("name") ?? "").trim().slice(0, 80);
   const website = normalizeUrl(String(formData.get("website") ?? ""));
   const category = String(formData.get("category") ?? "").trim();
@@ -5193,13 +5386,13 @@ export async function submitToolAction(_prev: ActionState, formData: FormData): 
   const priceType: PriceType = priceTypeRaw === "free" || priceTypeRaw === "paid" ? priceTypeRaw : "freemium";
   const planPrice = Math.min(10000, Math.max(0, Number(formData.get("planPrice") ?? 0) || 0));
   const description = String(formData.get("description") ?? "").trim().slice(0, 900);
-  const submitterName = String(formData.get("submitterName") ?? "").trim().slice(0, 80);
-  const submitterEmail = String(formData.get("submitterEmail") ?? "").trim().slice(0, 160);
+  const logo = normalizeAiLogo(String(formData.get("logo") ?? "")) || "🤖";
+  const submitterName = user.name || user.email;
+  const submitterEmail = user.email;
 
   if (name.length < 2) return { ok: false, error: "Please enter the tool name." };
   if (!website) return { ok: false, error: "Please enter a valid website, for example example.com." };
   if (description.length < 20) return { ok: false, error: "Please describe the tool in at least 20 characters." };
-  if (!isEmail(submitterEmail)) return { ok: false, error: "Please enter a valid email address." };
 
   const db = readDb();
   const categories = getCategories(db);
@@ -5207,22 +5400,24 @@ export async function submitToolAction(_prev: ActionState, formData: FormData): 
   const duplicate = (db.toolSubmissions ?? []).find(
     (row) => row.status === "pending" && row.name.toLowerCase() === name.toLowerCase(),
   );
-  if (duplicate) return { ok: true, message: "This tool is already in the review queue. Thanks for the nudge!" };
+  if (duplicate) {
+    return { ok: true, message: "This tool is already waiting for admin approval. Thanks for the nudge!" };
+  }
 
-  const user = await getCurrentUser();
   mutateDb((draft) => {
     if (!Array.isArray(draft.toolSubmissions)) draft.toolSubmissions = [];
     draft.toolSubmissions.unshift({
       id: uid("sub"),
       name,
+      logo,
       website,
       category,
       priceType,
       planPrice,
       description,
-      submitterName: submitterName || user?.name || "Anonymous",
+      submitterName,
       submitterEmail,
-      userId: user?.id ?? null,
+      userId: user.id,
       status: "pending",
       note: "",
       createdAt: new Date().toISOString(),
@@ -5231,14 +5426,17 @@ export async function submitToolAction(_prev: ActionState, formData: FormData): 
     });
     pushNotification(draft, {
       title: `New tool submitted: ${name}`,
-      body: `${submitterName || user?.name || "A visitor"} suggested ${name}. Review it in Submissions.`,
+      body: `${submitterName} suggested ${name}. It goes live only after admin approval. Review it in Submissions.`,
       href: "/admin/submissions",
       kind: "system",
       audience: "staff",
     });
   });
   revalidatePath("/admin/submissions");
-  return { ok: true, message: "Thanks! Your suggestion is in the review queue — we publish verified tools within a few days." };
+  return {
+    ok: true,
+    message: "Thanks! Your tool is waiting for admin approval — it goes live only after an admin approves it.",
+  };
 }
 
 export async function reviewToolSubmissionAction(formData: FormData) {
@@ -5266,7 +5464,7 @@ export async function reviewToolSubmissionAction(formData: FormData) {
       id: aiId,
       name: row.name,
       slug,
-      logo: "✦",
+      logo: normalizeAiLogo(row.logo ?? "") || "✦",
       color: "#4F46E5",
       website: row.website,
       category: row.category,
@@ -6081,8 +6279,11 @@ export async function deletePollAction(formData: FormData) {
 export async function votePollAction(formData: FormData) {
   const back = String(formData.get("back") ?? "/polls");
   const safeBack = back.startsWith("/") ? back : "/polls";
-  const [user, ip] = await Promise.all([getCurrentUser(), requestIp()]);
+  const [user, store, ip] = await Promise.all([getCurrentUser(), cookies(), requestIp()]);
   const ipHash = await hashIp(ip);
+  const existingDevice = store.get(POLL_DEVICE_COOKIE)?.value ?? "";
+  const deviceId = existingDevice || crypto.randomUUID();
+  const deviceHash = await hashIp(deviceId);
 
   const pollId = String(formData.get("pollId") ?? "");
   const optionId = String(formData.get("optionId") ?? "");
@@ -6091,9 +6292,14 @@ export async function votePollAction(formData: FormData) {
   if (!poll || !pollIsOpen(poll) || !poll.options.some((option) => option.id === optionId)) {
     redirect(safeBack);
   }
-  const already = (db.pollVotes ?? []).some((vote) =>
-    vote.pollId === pollId && (user ? vote.userId === user.id : !vote.userId && vote.ipHash === ipHash),
-  );
+  const already = (db.pollVotes ?? []).some((vote) => {
+    if (vote.pollId !== pollId) return false;
+    if (user && vote.userId === user.id) return true;
+    if (vote.deviceHash && vote.deviceHash === deviceHash) return true;
+    // Legacy guest rows from before the device cookie used the hashed IP.
+    if (!vote.deviceHash && !vote.userId && vote.ipHash && vote.ipHash === ipHash) return true;
+    return false;
+  });
   if (already) redirect(safeBack);
 
   mutateDb((draft) => {
@@ -6103,14 +6309,22 @@ export async function votePollAction(formData: FormData) {
       pollId,
       optionId,
       userId: user?.id ?? null,
-      ipHash: user ? null : ipHash,
+      ipHash,
+      deviceHash,
       createdAt: new Date().toISOString(),
     });
   });
 
-  // A guest gets a small cookie so the card can show which option they picked.
+  // Every voter gets a stable device cookie; guests also get the pick cookie.
+  if (!existingDevice) {
+    store.set(POLL_DEVICE_COOKIE, deviceId, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365 * 2,
+      httpOnly: true,
+      sameSite: "lax",
+    });
+  }
   if (!user) {
-    const store = await cookies();
     const votes = parseGuestVotes(store.get(POLL_VOTE_COOKIE)?.value);
     votes[pollId] = optionId;
     store.set(POLL_VOTE_COOKIE, serializeGuestVotes(votes), {

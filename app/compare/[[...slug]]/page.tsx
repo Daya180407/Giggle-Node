@@ -284,7 +284,7 @@ export default async function ComparePage({ params }: Props) {
                   <>None of these tools has a real rating yet, so nothing here is declared a winner.</>
                 )}{" "}
                 If you need a free option, start with{" "}
-                {stats.find((s) => s.ai.priceType !== "paid")?.ai.name ?? best.ai.name}. Compare each tool's best use
+                {stats.find((s) => s.ai.priceType !== "paid")?.ai.name ?? best.ai.name}. Compare each tool&apos;s best use
                 case first — rating is one factor, not the whole answer.
               </p>
             </div>

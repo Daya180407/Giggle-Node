@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { saveOwnerProfileAction } from "@/app/owner-actions";
 import AiLogo from "@/components/AiLogo";
@@ -35,12 +36,47 @@ export default async function OwnerProfilePage({
   const aiIds = aiIdsForOwner(db, owner.id);
   const allVerified = aiIds.length > 0 && aiIds.every((id) => verifiedOwnerFor(db, id)?.id === owner.id);
   const avatarAi = ownerAvatarListing(db, owner.id);
+  const ownedAis = db.ai.filter((ai) => aiIds.includes(ai.id));
+  const primaryAi = ownedAis[0];
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-cyan-50 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="chip bg-indigo-600 text-white">AI Owner profile</span>
+            <h2 className="display mt-2 text-lg text-ink">Sponsor your Tools</h2>
+            <p className="mt-1 max-w-md text-[11.5px] leading-relaxed text-slate-600">
+              This owner profile is separate from normal member profiles. Put your tool in front of more buyers with a
+              paid placement — choose 1, 3, 6 or 12 months and get up to 10% off.
+            </p>
+          </div>
+          <Link
+            href={primaryAi ? `/sponsor?ai=${primaryAi.id}#request` : "/sponsor#request"}
+            className="btn btn-primary !py-2.5 text-xs"
+          >
+            Sponsor your Tools →
+          </Link>
+        </div>
+        {ownedAis.length > 1 ? (
+          <div className="mt-3 flex flex-wrap gap-1.5 border-t border-indigo-100 pt-3">
+            {ownedAis.map((ai) => (
+              <Link
+                key={ai.id}
+                href={`/sponsor?ai=${ai.id}#request`}
+                className="chip bg-white text-brand hover:bg-indigo-50"
+              >
+                Sponsor {ai.name} →
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
       <section className="card p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="display text-xl text-ink">Owner profile</h2>
+          <span className="chip bg-emerald-50 text-emerald-700">AI Owner account</span>
           {allVerified ? <span className="chip bg-emerald-50 text-emerald-700">✓ Verified owner</span> : null}
         </div>
         <p className="mt-1 text-[11px] leading-relaxed text-muted">

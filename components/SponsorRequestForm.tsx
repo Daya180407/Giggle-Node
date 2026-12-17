@@ -2,8 +2,10 @@
 
 import { useActionState, useState } from "react";
 import { submitSponsorRequestAction } from "@/app/actions";
-import { money, sponsorSlotsFor, type SlotAvailabilityMap } from "@/lib/sponsors";
+import { money, sponsorSlotsFor, sponsorTermQuote, SPONSOR_TERMS, type SlotAvailabilityMap, type SponsorTermMonths } from "@/lib/sponsors";
+import { inrFromUsd } from "@/lib/currency";
 import type { SponsorSlotKey } from "@/lib/types";
+import SearchableTargetPicker from "@/components/SearchableTargetPicker";
 
 /**
  * Public self-serve booking. The company picks the product, the tool, the exact
@@ -26,6 +28,7 @@ export default function SponsorRequestForm({
   availability,
   online,
   bookingsOpen,
+  initialTarget,
 }: {
   ais: { id: string; name: string; categoryName: string }[];
   apps: { slug: string; name: string; kind: "mobile" | "desktop" }[];
@@ -51,16 +54,33 @@ export default function SponsorRequestForm({
   online: boolean;
   /** false = list placements are paused; only chat campaigns can be booked */
   bookingsOpen: boolean;
+  /** preselected target from ?ai=<id> (e.g. from the owner profile) */
+  initialTarget?: string;
 }) {
   const [state, formAction, pending] = useActionState(submitSponsorRequestAction, { ok: false });
   const [kind, setKind] = useState<"placement" | "chat">(bookingsOpen ? "placement" : "chat");
   const [device, setDevice] = useState<"all" | "mobile" | "desktop">("all");
-  const [budget, setBudget] = useState(Math.max(500, chatMinBudget));
-  const [dailyCap, setDailyCap] = useState(chatDailyCap);
-  const [targetType, setTargetType] = useState<"ai" | "app">("ai");
-  const [listKey, setListKey] = useState("all");
-  const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
+  const chatMinUsd = Math.max(1, Math.ceil(chatMinBudget / Math.max(1, rate)));
+  const [budget, setBudget] = useState(chatMinUsd);
+  const [dailyCap, setDailyCap] = useState(chatDailyCap > 0 ? Math.max(1, Math.ceil(chatDailyCap / Math.max(1, rate))) : 0);
+  const initialIsApp = Boolean(initialTarget?.startsWith("app:"));
+  const [targetType, setTargetType] = useState<"ai" | "app">(initialIsApp ? "app" : "ai");
+  const [listKey, setListKey] = useState(initialIsApp ? "mobile" : "all");
+  const [target, setTarget] = useState(() => {
+    if (initialTarget) {
+      const valid = initialTarget.startsWith("ai:")
+        ? ais.some((ai) => `ai:${ai.id}` === initialTarget)
+        : apps.some((app) => `app:${app.slug}` === initialTarget);
+      if (valid) return initialTarget;
+    }
+    if (initialIsApp) {
+      const first = apps.find((app) => app.kind === "mobile");
+      return first ? `app:${first.slug}` : "";
+    }
+    return ais[0] ? `ai:${ais[0].id}` : "";
+  });
   const [slot, setSlot] = useState<SponsorSlotKey>("list5");
+  const [months, setMonths] = useState<SponsorTermMonths>(1);
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [dayCap, setDayCap] = useState(0);
   const [headline, setHeadline] = useState("");
@@ -99,8 +119,11 @@ export default function SponsorRequestForm({
       : listKey === "desktop"
         ? "PC software list"
         : "Mobile apps list";
-  const chatEstimate = Math.max(0, Math.round(budget));
-  const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, budget) / chatCpm) * 1000) : 0;
+  const chatBudgetInr = inrFromUsd(Math.max(0, budget), rate);
+  const chatEstimate = chatBudgetInr;
+  const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, chatBudgetInr) / chatCpm) * 1000) : 0;
+  const slotMonthly = slotAvailable ? quoteFor(slot) : 0;
+  const termQuote = sponsorTermQuote(slotMonthly, months);
 
   function firstFree(nextList: string, choices = sponsorSlotsFor(targetType, nextList)) {
     return choices.find((row) => !(availability[`${nextList}:${row.key}`]?.booked ?? false))?.key ?? choices[0]?.key ?? "list5";
@@ -209,7 +232,7 @@ export default function SponsorRequestForm({
           {
             key: "placement" as const,
             title: "List placement",
-            note: bookingsOpen ? "A labelled card inside one list, 30 days." : "Paused right now — existing cards keep running.",
+            note: bookingsOpen ? "A labelled card inside one list · 1, 3, 6 or 12 months." : "Paused right now — existing cards keep running.",
           },
           {
             key: "chat" as const,
@@ -333,25 +356,14 @@ export default function SponsorRequestForm({
           </div>
         )}
         <div className={kind === "placement" ? "sm:col-span-2" : ""}>
-          <label className="label" htmlFor="target">
-            Which listing?
-          </label>
-          <select
-            id="target"
-            name="target"
+          <SearchableTargetPicker
+            options={targets}
             value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            className="field"
-          >
-            {targets.map((row) => (
-              <option key={row.value} value={row.value}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-          {targets.length === 0 ? (
-            <p className="mt-1 text-[11px] text-rose-600">No listings of this type yet.</p>
-          ) : null}
+            onChange={setTarget}
+            inputId="target"
+            label="Which listing? Search and select"
+            requestKind={targetType === "ai" ? "ai" : "app"}
+          />
         </div>
         <div>
           <label className="label" htmlFor="device">
@@ -406,8 +418,8 @@ export default function SponsorRequestForm({
                     ) : null}
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block text-[12px] font-bold text-ink">≈ {money(quoteFor(row.key), currency, rate)}</span>
-                    <span className="text-[9.5px] text-muted">/ 30 days</span>
+                    <span className="block text-[12px] font-bold text-ink">{money(quoteFor(row.key), currency, rate)}</span>
+                    <span className="text-[9.5px] text-muted">/ month</span>
                   </span>
                   <input
                     type="radio"
@@ -444,9 +456,61 @@ export default function SponsorRequestForm({
               <p className="mt-1 text-[10.5px] text-muted">Today&apos;s bookings are shown; a future start is re-checked when you save.</p>
             </div>
             <div className="rounded-xl border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Term discount</p>
+              <p className="mt-0.5 text-sm font-bold text-ink">
+                {termQuote.months} month{termQuote.months === 1 ? "" : "s"} · {termQuote.discountPct}% off
+              </p>
+              <p className="text-[10px] text-muted">3 months 2% · 6 months 5% · 12 months 10%.</p>
+            </div>
+          </div>
+          <div className="mt-3 rounded-xl border border-line bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Booking length</p>
-              <p className="mt-0.5 text-sm font-bold text-ink">30 days</p>
-              <p className="text-[10px] text-muted">The card hides itself automatically on the last day.</p>
+              <span className="text-[10.5px] text-muted">Price × months, then discount</span>
+            </div>
+            <input type="hidden" name="months" value={months} />
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {SPONSOR_TERMS.map((row) => {
+                const active = row.months === months;
+                return (
+                  <button
+                    key={row.months}
+                    type="button"
+                    onClick={() => setMonths(row.months)}
+                    aria-pressed={active}
+                    className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                      active ? "border-brand bg-brand-soft" : "border-line bg-white hover:border-indigo-200"
+                    }`}
+                  >
+                    <span className="block text-[12px] font-bold text-ink">{row.label}</span>
+                    <span className={`mt-0.5 block text-[10px] font-semibold ${row.discountPct > 0 ? "text-emerald-700" : "text-muted"}`}>
+                      {row.discountPct > 0 ? `${row.discountPct}% discount` : "No discount"}
+                    </span>
+                    <span className="block text-[9.5px] text-muted">{row.days} days</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 grid gap-1.5 rounded-lg border border-line bg-white p-2.5 text-[11.5px]">
+              <div className="flex items-center justify-between gap-2 text-slate-600">
+                <span>
+                  {money(slotMonthly, currency, rate)} × {termQuote.months} month{termQuote.months === 1 ? "" : "s"}
+                </span>
+                <span className="font-semibold text-ink">{money(termQuote.base, currency, rate)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-emerald-700">
+                <span>
+                  Discount ({termQuote.discountPct}%)
+                  {termQuote.discountPct > 0 ? ` — you save ${money(termQuote.discountAmount, currency, rate)}` : " — no discount on 1 month"}
+                </span>
+                <span className="font-semibold">
+                  {termQuote.discountAmount > 0 ? `− ${money(termQuote.discountAmount, currency, rate)}` : "− $0"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-line pt-1.5 text-[12.5px] font-bold text-ink">
+                <span>Total for {termQuote.days} days</span>
+                <span>{money(termQuote.payable, currency, rate)}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -506,14 +570,14 @@ export default function SponsorRequestForm({
             </div>
             <div>
               <label className="label" htmlFor="budget">
-                Budget (₹) — prepaid from your wallet
+                Budget (USD) — prepaid from your wallet
               </label>
               <input
                 id="budget"
                 name="budget"
                 type="number"
-                min={chatMinBudget}
-                max={100000000}
+                min={chatMinUsd}
+                max={1000000}
                 step={1}
                 value={budget}
                 onChange={(event) => setBudget(Number(event.target.value) || 0)}
@@ -521,20 +585,20 @@ export default function SponsorRequestForm({
                 required
               />
               <p className="mt-1 text-[10.5px] text-muted">
-                Minimum ₹{chatMinBudget.toLocaleString("en-IN")}. The card stops when the budget runs out; the rest stays
+                Minimum ${chatMinUsd.toLocaleString("en-US")}. The card stops when the budget runs out; the rest stays
                 in your Ad Credits wallet.
               </p>
             </div>
             <div>
               <label className="label" htmlFor="dailyCap">
-                Daily spend cap (₹, 0 = off)
+                Daily spend cap (USD, 0 = off)
               </label>
               <input
                 id="dailyCap"
                 name="dailyCap"
                 type="number"
                 min={0}
-                max={100000000}
+                max={1000000}
                 value={dailyCap}
                 onChange={(event) => setDailyCap(Number(event.target.value) || 0)}
                 className="field"
@@ -560,8 +624,7 @@ export default function SponsorRequestForm({
             <div className="rounded-xl border border-line bg-slate-50/70 p-2.5 text-[11px] leading-relaxed text-slate-600">
               <p className="font-semibold text-slate-700">Locked rates for this booking</p>
               <p className="mt-0.5">
-                ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} per 1000 views · ₹{Math.max(0, chatClickRate).toLocaleString("en-IN")} per
-                click
+                {money(chatCpm, currency, rate)} per 1000 views · {money(chatClickRate, currency, rate)} per click
               </p>
               <p className="text-[10px] text-muted">
                 About {estimatedViews.toLocaleString("en-IN")} views if you spend only on views. Rate changes later apply
@@ -573,10 +636,10 @@ export default function SponsorRequestForm({
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Your quote</p>
-              <p className="mt-1 text-xl font-extrabold text-ink">{money(chatEstimate, currency, rate)}</p>
+              <p className="mt-1 text-xl font-extrabold text-ink">${Math.max(0, budget).toLocaleString("en-US")}</p>
               <p className="text-[10.5px] text-emerald-800">
-                Budget ₹{Math.max(0, budget).toLocaleString("en-IN")} · ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} per 1000
-                views + ₹{Math.max(0, chatClickRate).toLocaleString("en-IN")} per click · locked at booking
+                Budget ${Math.max(0, budget).toLocaleString("en-US")} · {money(chatCpm, currency, rate)} per 1000 views +{" "}
+                {money(chatClickRate, currency, rate)} per click · locked at booking
               </p>
             </div>
             <div className="rounded-xl border border-line bg-slate-50/70 p-3">
@@ -615,30 +678,32 @@ export default function SponsorRequestForm({
       <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
         {kind === "placement" ? (
           <>
-            <strong>Your quote:</strong> ≈ {money(slotAvailable ? quoteFor(slot) : 0, currency, rate)} for 30 days — after #
+            <strong>Your quote:</strong> {money(termQuote.payable, currency, rate)} for {termQuote.months} month
+            {termQuote.months === 1 ? "" : "s"} ({termQuote.days} days) — {money(slotMonthly, currency, rate)} × {termQuote.months}
+            {" "}with {termQuote.discountPct}% discount
+            {termQuote.discountAmount > 0 ? ` (save ${money(termQuote.discountAmount, currency, rate)})` : ""} — after #
             {selectedSlot.position === 1 ? "1 (top-3 card)" : selectedSlot.position} in <strong>{listLabel}</strong>.
             The listing keeps its real rank and is labelled Sponsored.
           </>
         ) : (
           <>
-            <strong>Your budget:</strong> {money(chatEstimate, currency, rate)} in Ad Credits. Rates ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} per
-            1000 views and ₹{Math.max(0, chatClickRate).toLocaleString("en-IN")} per click are locked at booking. The card is labelled
-            Sponsored and stops when the budget runs out. Add funds before it runs out to keep these rates; a restart after
-            expiry is a new booking at the new rates.
+            <strong>Your budget:</strong> ${Math.max(0, budget).toLocaleString("en-US")} in Ad Credits. Rates{" "}
+            {money(chatCpm, currency, rate)} per 1000 views and {money(chatClickRate, currency, rate)} per click are locked at
+            booking. The card is labelled Sponsored and stops when the budget runs out. Add funds before it runs out to keep
+            these rates; a restart after expiry is a new booking at the new rates.
           </>
         )}
       </div>
 
       <button
         className="btn btn-primary w-full !py-2.5 text-xs sm:w-auto"
-        disabled={pending || !targets.length || (kind === "placement" && !slotAvailable) || (kind === "chat" && (chatCpm <= 0 || budget < chatMinBudget))}
+        disabled={pending || !targets.length || (kind === "placement" && !slotAvailable) || (kind === "chat" && (chatCpm <= 0 || budget < chatMinUsd))}
       >
         {pending ? "Saving…" : online ? "Save & continue to payment" : "Save booking"}
       </button>
       <p className="text-[10.5px] leading-relaxed text-muted">
-        Indian visitors see rupees; other countries see dollars converted at ₹{rate.toLocaleString("en-IN")}/$1. The order is
-        charged in INR; a card issuer converts at its live rate. Bookings can be paused from the admin panel, and live ads
-        keep running.
+        Prices are shown in US dollars. The card issuer converts at its live rate at checkout. Bookings can be paused from
+        the admin panel, and live ads keep running.
         {online
           ? " Online payment books the campaign automatically — no admin step."
           : " Manual transfer is on, so an admin approves the booking once the transfer is confirmed."}{" "}

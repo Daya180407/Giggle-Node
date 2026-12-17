@@ -14,8 +14,9 @@ export const metadata: Metadata = {
 export default async function ResetPasswordPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const tokenHash = await sha256Hex(token);
+  const nowMs = Date.now(); // eslint-disable-line react-hooks/purity -- server component checks token expiry once per request
   const user = readDb().users.find(
-    (u) => u.resetTokenHash === tokenHash && u.resetTokenExpiresAt && +new Date(u.resetTokenExpiresAt) > Date.now(),
+    (u) => u.resetTokenHash === tokenHash && u.resetTokenExpiresAt && +new Date(u.resetTokenExpiresAt) > nowMs,
   );
 
   return (

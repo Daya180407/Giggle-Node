@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:payments": "rm -rf .test-build && tsc scripts/payments.test.ts --outDir .test-build --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-build/scripts/payments.test.js",
     "test:ads": "rm -rf .test-ads && tsc scripts/ads-fill.test.ts --outDir .test-ads --module commonjs --moduleResolution node --target es2022 --strict --skipLibCheck --esModuleInterop --types node && node --test .test-ads/scripts/ads-fill.test.js",
@@ -27,6 +27,8 @@
     "@types/node": "^22.15.30",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.2",
     "wrangler": "4.148.0"

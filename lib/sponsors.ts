@@ -427,6 +427,46 @@ export function money(amountInr: number, currency = "INR", rate = DEFAULT_INR_PE
   return formatConvertedMoney(amountInr, currency, rate);
 }
 
+export type SponsorTermMonths = 1 | 3 | 6 | 12;
+
+export type SponsorTerm = {
+  months: SponsorTermMonths;
+  days: number;
+  discountPct: number;
+  label: string;
+};
+
+/** Booking terms for list placements. Longer terms get a bigger discount. */
+export const SPONSOR_TERMS: SponsorTerm[] = [
+  { months: 1, days: 30, discountPct: 0, label: "1 month" },
+  { months: 3, days: 90, discountPct: 2, label: "3 months" },
+  { months: 6, days: 180, discountPct: 5, label: "6 months" },
+  { months: 12, days: 365, discountPct: 10, label: "12 months" },
+];
+
+export function sponsorTerm(months: number | null | undefined): SponsorTerm {
+  const value = Number(months);
+  return SPONSOR_TERMS.find((row) => row.months === value) ?? SPONSOR_TERMS[0];
+}
+
+export type SponsorTermQuote = SponsorTerm & {
+  /** monthly price × months, before discount (internal INR) */
+  base: number;
+  /** discount amount (internal INR) */
+  discountAmount: number;
+  /** final price for the whole term (internal INR) */
+  payable: number;
+};
+
+/** Price a placement for a chosen term: monthly quote × months minus term discount. */
+export function sponsorTermQuote(monthlyAmountInr: number, months: number | null | undefined): SponsorTermQuote {
+  const term = sponsorTerm(months);
+  const monthly = Number.isFinite(Number(monthlyAmountInr)) ? Math.max(0, Math.round(Number(monthlyAmountInr))) : 0;
+  const base = monthly * term.months;
+  const discountAmount = Math.round((base * term.discountPct) / 100);
+  return { ...term, base, discountAmount, payable: Math.max(0, base - discountAmount) };
+}
+
 export const APP_LIST_KEYS = [
   { key: "mobile", label: "Mobile apps list" },
   { key: "desktop", label: "PC software list" },
