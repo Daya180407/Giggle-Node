@@ -59,7 +59,7 @@ export type ServedAd = {
   budget: number | null;
 };
 
-/** One-click master switch: when paused, every paid ad and house ad stays hidden. */
+/** One-click master switch: when paused, every paid ad stays hidden. */
 export function adsPaused(db: DB): boolean {
   return !getSiteSettings(db).sponsorsEnabled;
 }
@@ -238,7 +238,7 @@ export async function serveAds(
   );
 }
 
-/** The ad for a single surface. Null means: collapse, or show the house ad. */
+/** The ad for a single surface. Null means: hide the slot. */
 export async function serveAd(
   db: DB,
   surfaceKey: AdSurfaceKey,

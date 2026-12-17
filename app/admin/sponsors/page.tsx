@@ -44,7 +44,7 @@ const SAVED: Record<string, string> = {
   rates: "Slot prices saved. The public sponsor form now quotes these prices.",
   placement: "Sponsored placement saved.",
   request: "Sponsorship request updated.",
-  master: "Ads master switch saved. Paused hides all paid ads, chat ads, house ads and the home paid picks shelf.",
+  master: "Ads master switch saved. Paused hides all paid ads, chat ads and the home paid picks shelf.",
   bookings: "Booking switch saved. Live placements keep serving; only new bookings change.",
   bulk: "Every placement was updated in one go.",
 };
@@ -140,9 +140,9 @@ export default async function AdminSponsorsPage({
           <div>
             <h3 className="text-sm font-bold">Ads master switch (one click)</h3>
             <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
-              One master switch for every paid list row, sponsored chat card, house ad, community house text and the home
-              “Paid AI picks” shelf. Pausing keeps all bookings, counters, wallets and advertiser reports — it only stops
-              them rendering. Resuming puts the same ads back.
+              One master switch for every paid list row, sponsored chat card and the home “Paid AI picks” shelf. Pausing
+              keeps all bookings, counters, wallets and advertiser reports — it only stops them rendering. Resuming puts
+              the same ads back.
             </p>
           </div>
           <span
@@ -169,8 +169,8 @@ export default async function AdminSponsorsPage({
               <span>
                 <span className="block text-[12.5px] font-semibold text-ink">Show ads on the site (master switch)</span>
                 <span className="mt-0.5 block text-[10.5px] leading-relaxed text-muted">
-                  Off = no paid placements, no chat ads, no house ads and no home “Paid AI picks” shelf. Bookings and
-                  wallets stay safe; resume shows the same ads again.
+                  Off = no paid placements, no chat ads and no home “Paid AI picks” shelf. Bookings and wallets stay safe;
+                  resume shows the same ads again.
                 </span>
               </span>
             </label>

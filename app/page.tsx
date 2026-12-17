@@ -76,8 +76,8 @@ export default async function HomePage({
   const settings = getSiteSettings(db);
   const sponsoring = settings.sponsorsEnabled;
   const screen = deviceFromUserAgent(headerList.get("user-agent"));
-  // Fill chain: eligible paid campaigns in rotation → house ad → collapse.
-  // One master switch hides every paid ad, house ad and the paid shelf at once.
+  // Eligible paid campaigns in rotation; with no booking the slot stays hidden.
+  // One master switch hides every paid ad and the paid shelf at once.
   const homeAds = sponsoring ? await serveAds(db, "home-top", { device: screen }) : [];
   // Guests vote once per network; the cookie only remembers which option they picked.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);
@@ -471,14 +471,9 @@ export default async function HomePage({
         </Link>
       </section>
 
-      {sponsoring && settings.adSurfaces.homeTop && (homeAds.length > 0 || settings.adHouseText) ? (
+      {sponsoring && settings.adSurfaces.homeTop && homeAds.length > 0 ? (
         <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-          <AdSurface
-            ads={homeAds}
-            houseText={settings.adHouseText}
-            houseHref={settings.adHouseHref}
-            rotationSeconds={settings.adRotationSeconds}
-          />
+          <AdSurface ads={homeAds} rotationSeconds={settings.adRotationSeconds} />
         </div>
       ) : null}
 

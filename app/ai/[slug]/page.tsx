@@ -1001,14 +1001,8 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
 
           <EmbedBadge slug={ai.slug} name={ai.name} />
 
-          {settings.sponsorsEnabled && settings.adSurfaces.aiSidebar && (sidebarAds.length > 0 || settings.adHouseText) ? (
-            <AdSurface
-              ads={sidebarAds}
-              houseText={settings.adHouseText}
-              houseHref={settings.adHouseHref}
-              variant="sidebar"
-              rotationSeconds={settings.adRotationSeconds}
-            />
+          {settings.sponsorsEnabled && settings.adSurfaces.aiSidebar && sidebarAds.length > 0 ? (
+            <AdSurface ads={sidebarAds} variant="sidebar" rotationSeconds={settings.adRotationSeconds} />
           ) : null}
 
           {compareOpponent ? (

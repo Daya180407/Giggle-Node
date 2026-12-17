@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * The fill chain, exposed for a surface.
  *
  * It returns the ordered rotation of ads that would be rendered right now, or an
- * empty list when the surface should collapse / show the house ad. Nothing is
+ * empty list when the slot should stay hidden. Nothing is
  * recorded here: the impression is sent by the beacon once an ad is actually
  * visible, which keeps the numbers honest.
  */

@@ -368,7 +368,7 @@ export default function SponsorRequestForm({
             <option value="mobile">Mobile only</option>
             <option value="desktop">Desktop only</option>
           </select>
-          <p className="mt-1 text-[10.5px] text-muted">A screen that does not match sees the house ad instead.</p>
+          <p className="mt-1 text-[10.5px] text-muted">The slot stays hidden on a screen that does not match.</p>
         </div>
       </div>
 

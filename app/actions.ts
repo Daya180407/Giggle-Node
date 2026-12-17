@@ -1989,10 +1989,6 @@ export async function saveSettingsAction(formData: FormData) {
     aiSidebar: formData.get("adSurfaceAiSidebar") === "on",
     blogInline: formData.get("adSurfaceBlogInline") === "on",
   };
-  const adHouseHrefRaw = String(formData.get("adHouseHref") ?? "").trim().slice(0, 200);
-  const adHouseHref =
-    !adHouseHrefRaw || adHouseHrefRaw.startsWith("/") || adHouseHrefRaw.startsWith("https://") ? adHouseHrefRaw : "";
-
   const intField = (key: string, fallback: number, min: number, max: number) => {
     const value = Number(formData.get(key));
     if (!Number.isFinite(value)) return fallback;
@@ -2003,10 +1999,6 @@ export async function saveSettingsAction(formData: FormData) {
     !rawLogoImage || rawLogoImage.startsWith("data:image/") || rawLogoImage.startsWith("/") || /^https:\/\//.test(rawLogoImage)
       ? rawLogoImage
       : previousSettings.appearance.logoImage;
-  const communityHrefRaw = String(formData.get("communityHouseAdHref") ?? "").trim().slice(0, 200);
-  const communityHouseAdHref =
-    communityHrefRaw.startsWith("/") || communityHrefRaw.startsWith("https://") ? communityHrefRaw : "";
-
   let announcementHref = String(formData.get("announcementHref") ?? "").trim().slice(0, 200);
   if (announcementHref && !announcementHref.startsWith("/") && !announcementHref.startsWith("https://")) {
     announcementHref = "/";
@@ -2028,8 +2020,8 @@ export async function saveSettingsAction(formData: FormData) {
     logoEmoji,
     language,
     adSurfaces,
-    adHouseText: String(formData.get("adHouseText") ?? "").trim().slice(0, 140),
-    adHouseHref,
+    adHouseText: previousSettings.adHouseText,
+    adHouseHref: previousSettings.adHouseHref,
     supportEmail,
     community: {
       enabled: formData.get("communityEnabled") === "on",
@@ -2042,8 +2034,8 @@ export async function saveSettingsAction(formData: FormData) {
       maxPerHour: intField("communityMaxPerHour", previousSettings.community.maxPerHour, 1, 200),
       adsEnabled: formData.get("communityAdsEnabled") === "on",
       adEvery: intField("communityAdEvery", previousSettings.community.adEvery, 3, 50),
-      houseAdText: String(formData.get("communityHouseAdText") ?? "").trim().slice(0, 140),
-      houseAdHref: communityHouseAdHref,
+      houseAdText: previousSettings.community.houseAdText,
+      houseAdHref: previousSettings.community.houseAdHref,
     },
   };
 
@@ -2840,8 +2832,8 @@ export async function setSponsorsEnabledAction(formData: FormData) {
       enabled ? "sponsors enabled" : "sponsors paused",
       "Sponsor system",
       enabled
-        ? "Every live placement, chat campaign and house ad can render again"
-        : "One-click pause: all paid ads, house ads, community house text and the paid AI picks shelf are hidden; bookings, counters, wallets and reports stay intact",
+        ? "Every live placement, chat campaign and the paid AI picks shelf can render again"
+        : "One-click pause: all paid ads, chat campaigns and the paid AI picks shelf are hidden; bookings, counters, wallets and reports stay intact",
     );
   });
   revalidatePath("/");

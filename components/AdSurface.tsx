@@ -10,23 +10,19 @@ import type { ServedAd } from "@/lib/adfill";
  * - Up to 3 bookings share a slot; the surface swaps to the next ad every
  *   `rotationSeconds` (plain swap, no slide animation). One ad stays static.
  * - Mobile / Desktop / both: the client checks the screen width and drops ads
- *   booked for the other screen. With no match the house ad shows.
+ *   booked for the other screen. With no match the slot stays hidden.
  * - The rotation pauses on hover and while the tab is hidden.
- * - When no ad is eligible the house ad shows; with no house text the surface
- *   collapses. There is no third-party ad network in this app.
+ * - When no booked ad is eligible the whole slot is hidden, so an empty slot
+ *   never takes space. There is no third-party ad network in this app.
  */
 export default function AdSurface({
   ad,
   ads,
-  houseText = "",
-  houseHref = "",
   variant = "banner",
   rotationSeconds = 5,
 }: {
   ad?: ServedAd | null;
   ads?: ServedAd[];
-  houseText?: string;
-  houseHref?: string;
   variant?: "banner" | "sidebar" | "inline";
   rotationSeconds?: number;
 }) {
@@ -129,25 +125,5 @@ export default function AdSurface({
     );
   }
 
-  if (!houseText) return null;
-
-  return (
-    <aside
-      aria-label="Advertisement"
-      className={`flex ${variant === "sidebar" ? "min-h-[128px]" : variant === "banner" ? "min-h-[64px]" : "min-h-[44px]"} flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden rounded-xl border border-line bg-white/70 px-3 py-2`}
-    >
-      <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-slate-400">Sponsored</span>
-      {houseHref ? (
-        <a
-          href={houseHref}
-          rel="nofollow sponsored noopener"
-          className="text-[13px] font-semibold text-slate-600 transition hover:text-brand"
-        >
-          {houseText} →
-        </a>
-      ) : (
-        <span className="text-[13px] font-semibold text-slate-600">{houseText}</span>
-      )}
-    </aside>
-  );
+  return null;
 }

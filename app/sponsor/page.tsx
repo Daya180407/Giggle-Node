@@ -229,7 +229,7 @@ export default async function SponsorPage({
               <li>• Up to 3 bookings share one position. Each ad stays for a few seconds, then the next swaps in (no sliding). A full position says so.</li>
               <li>• Prices are locked at booking: a later price or rate change applies only to new bookings.</li>
               <li>• Chat campaigns use a prepaid Ad Credits wallet with a separate per-view and per-click rate. A running campaign keeps its locked rates; after the budget runs out the card expires, and a restart is a new booking at the new rates.</li>
-              <li>• Mobile, Desktop or both (Dono): a screen that does not match sees the house ad instead.</li>
+              <li>• Mobile, Desktop or both (Dono): a screen that does not match does not see the ad.</li>
               <li>• Online payment books automatically; a manual transfer needs one admin approval after the money arrives.</li>
             </ul>
           </section>

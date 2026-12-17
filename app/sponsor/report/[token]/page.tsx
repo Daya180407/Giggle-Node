@@ -280,8 +280,8 @@ export default async function SponsorReportPage({ params, searchParams }: Props)
         <p className="mt-3 text-[11px] leading-relaxed text-muted">
           A view is counted once per ad per page load when the sponsored card is visible on screen (paused while the tab
           is hidden or the card is hovered). A click is counted once per visitor per ad per day, and a click on your own
-          ad is ignored. A screen that does not match the chosen device sees the house ad instead. Expired campaigns
-          stop collecting views and clicks.
+          ad is ignored. A screen that does not match the chosen device does not see the ad. Expired campaigns stop
+          collecting views and clicks.
         </p>
       </section>
 

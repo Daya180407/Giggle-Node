@@ -9,7 +9,7 @@
  *
  * Chain: request → surface → eligible inventory (status, dates, budget, pacing)
  *        → weighted rotation → served ad → impression recorded by the caller.
- * When nothing is eligible the surface collapses or shows its house ad; there is
+ * When no booked campaign is eligible the slot stays hidden; there is
  * no third-party network ad fallback in this app.
  */
 

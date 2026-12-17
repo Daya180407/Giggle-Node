@@ -252,8 +252,8 @@ export default async function AdminSettingsPage({
             <div>
               <h3 className="text-sm font-bold">Ad surfaces</h3>
               <p className="text-xs text-muted">
-                First-party inventory only: a paid campaign fills the surface, otherwise your own house ad. Nothing is
-                loaded from an outside ad network.
+                First-party inventory only: a slot stays hidden until a paid campaign is booked for it. Nothing is loaded
+                from an outside ad network.
               </p>
             </div>
             <span className="chip bg-slate-100 text-slate-600">Fill chain</span>
@@ -265,8 +265,8 @@ export default async function AdminSettingsPage({
               detail="Banner between the hero and the rankings."
               defaultChecked={settings.adSurfaces.homeTop}
               help={{
-                what: "Allows a paid campaign or the house ad to render above the homepage rankings.",
-                setup: "Leave it on once at least one campaign or a house ad exists; otherwise the surface collapses.",
+                what: "Allows a booked campaign to render above the homepage rankings.",
+                setup: "Leave it on; the slot stays hidden until a booking is live.",
                 when: "Turn it off for a launch, a sale page or any layout where the banner would push content down.",
               }}
             />
@@ -287,56 +287,18 @@ export default async function AdminSettingsPage({
               detail="Inline card inside a published post."
               defaultChecked={settings.adSurfaces.blogInline}
               help={{
-                what: "Allows a paid campaign or house ad inside an article body.",
-                setup: "Needs at least one campaign with budget left, or a house ad.",
+                what: "Allows a booked campaign inside an article body.",
+                setup: "Needs at least one live campaign; otherwise the slot stays hidden.",
                 when: "Turn it off for sensitive posts where an ad would hurt the read.",
               }}
             />
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <AdminSetting
-              id="adHouseText"
-              label="House ad text"
-              help={{
-                what: "The line shown when no paid campaign is eligible for a surface.",
-                setup: "Write a short benefit line, for example “Put your AI tool here”.",
-                when: "Whenever you want to promote a different internal page; leave it empty to collapse instead.",
-              }}
-            >
-              <input
-                id="adHouseText"
-                name="adHouseText"
-                defaultValue={settings.adHouseText}
-                className="field"
-                maxLength={140}
-                placeholder="Put your AI tool in front of 10,000 buyers"
-              />
-            </AdminSetting>
-            <AdminSetting
-              id="adHouseHref"
-              label="House ad link"
-              help={{
-                what: "Where the house ad sends the visitor, as a site path or an https link.",
-                setup: "Use /sponsor to sell the space, or any internal page you want to promote.",
-                when: "With every new internal campaign.",
-              }}
-            >
-              <input
-                id="adHouseHref"
-                name="adHouseHref"
-                defaultValue={settings.adHouseHref}
-                className="field"
-                maxLength={200}
-                placeholder="/sponsor"
-              />
-            </AdminSetting>
-          </div>
           <div className="mt-3 rounded-xl border border-line bg-slate-50/70 p-3 text-[11px] leading-relaxed text-slate-600">
-            <p className="font-semibold text-slate-700">How a surface is filled</p>
+            <p className="font-semibold text-slate-700">How a slot is filled</p>
             <p className="mt-1">
               An approved campaign that is inside its dates, under its bought impressions and inside its delivery pace
-              wins the surface. When nothing is eligible the house ad shows; when that is empty too the surface
-              collapses instead of leaving a gap. Community rooms have their own switch below.
+              wins the slot. When no booked campaign is eligible the slot stays hidden, so an empty slot never takes
+              space. Community rooms have their own switch below.
             </p>
             <p className="mt-1 text-muted">
               Impressions and clicks are recorded per campaign in the site database, which is what stops a campaign at
@@ -546,36 +508,10 @@ export default async function AdminSettingsPage({
                   className="field"
                 />
               </div>
-              <div>
-                <label className="label" htmlFor="communityHouseAdText">
-                  House ad text (fallback)
-                </label>
-                <input
-                  id="communityHouseAdText"
-                  name="communityHouseAdText"
-                  defaultValue={settings.community.houseAdText}
-                  className="field"
-                  maxLength={140}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="label" htmlFor="communityHouseAdHref">
-                  House ad link (relative or https://)
-                </label>
-                <input
-                  id="communityHouseAdHref"
-                  name="communityHouseAdHref"
-                  defaultValue={settings.community.houseAdHref}
-                  className="field"
-                  maxLength={200}
-                  placeholder="/contact"
-                />
-              </div>
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-muted">
-              A paid chat campaign fills the banner and the in-chat card; when none is eligible the house ad below is
-              shown, and when that is empty the surface collapses. Everything stays inline, so the chat never gets a
-              popup, overlay or interstitial.
+              A paid chat campaign fills the in-chat cards; when no campaign is active the slot stays hidden. Everything
+              stays inline, so the chat never gets a popup, overlay or interstitial.
             </p>
           </div>
         </section>

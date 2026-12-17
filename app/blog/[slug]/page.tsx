@@ -50,7 +50,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PostPage({ params }: Props) {
   const { slug } = await params;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
-  // Fill chain for the in-article slot: paid campaign → house ad → collapse.
+  // In-article slot: shows only when a booked campaign is live.
   const screen = deviceFromUserAgent((await headers()).get("user-agent"));
   const articleAds = await serveAds(db, "blog-inline", { device: screen });
   const post = publishedPosts(db).find((p) => p.slug === slug);
@@ -146,15 +146,9 @@ export default async function PostPage({ params }: Props) {
           )}
         </div>
 
-        {settings.sponsorsEnabled && settings.adSurfaces.blogInline && (articleAds.length > 0 || settings.adHouseText) ? (
+        {settings.sponsorsEnabled && settings.adSurfaces.blogInline && articleAds.length > 0 ? (
           <div className="mt-6">
-            <AdSurface
-              ads={articleAds}
-              houseText={settings.adHouseText}
-              houseHref={settings.adHouseHref}
-              variant="inline"
-              rotationSeconds={settings.adRotationSeconds}
-            />
+            <AdSurface ads={articleAds} variant="inline" rotationSeconds={settings.adRotationSeconds} />
           </div>
         ) : null}
       </article>

@@ -228,9 +228,8 @@ export default async function AdminAdsPage({
           <div>
             <h3 className="text-sm font-bold">Ads master switch — one click</h3>
             <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
-              Pause hides every paid placement, every chat campaign, all house ads (including the community house text) and
-              the home “Paid AI picks” shelf. Bookings, counters, wallets and reports stay safe. Resume puts the same ads
-              back.
+              Pause hides every paid placement, every chat campaign and the home “Paid AI picks” shelf. Bookings,
+              counters, wallets and reports stay safe. Resume puts the same ads back.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

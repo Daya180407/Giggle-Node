@@ -3,7 +3,6 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { deleteCommunityMessageAction, joinCommunityAction, reportCommunityMessageAction } from "@/app/actions";
-import AdSurface from "@/components/AdSurface";
 import ChatSponsoredAd from "@/components/ChatSponsoredAd";
 import CommunityChatScroll from "@/components/CommunityChatScroll";
 import CommunityComposer from "@/components/CommunityComposer";
@@ -119,8 +118,6 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
   const userAgent = requestHeaders.get("user-agent") ?? "";
   const screen: "mobile" | "desktop" = /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent) ? "mobile" : "desktop";
   const chatAd = adsOn ? await serveAd(db, "community-inline", { device: screen }) : null;
-  const houseText = adsOn ? community.houseAdText : "";
-  const houseHref = adsOn ? community.houseAdHref : "";
   // One inline ad after every N messages (10–15 recommended; default 12).
   const adEvery = Math.max(3, Math.min(50, community.adEvery || 12));
 
@@ -373,14 +370,10 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
                     </article>
                   </div>
 
-                  {(index + 1) % adEvery === 0 && index + 1 < messages.length ? (
+                  {chatAd && (index + 1) % adEvery === 0 && index + 1 < messages.length ? (
                     <div className="my-2 flex justify-center px-2">
                       <div className="w-full max-w-sm">
-                        {chatAd ? (
-                          <ChatSponsoredAd ad={chatAd} />
-                        ) : (
-                          <AdSurface houseText={houseText} houseHref={houseHref} variant="inline" />
-                        )}
+                        <ChatSponsoredAd ad={chatAd} />
                       </div>
                     </div>
                   ) : null}
@@ -402,11 +395,6 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
         </CommunityChatScroll>
 
         <div className="border-t border-[#d1d7db] bg-[#f0f2f5] px-2 pb-2 pt-2 sm:px-3">
-          {!chatAd && houseText ? (
-            <div className="mx-auto mb-2 max-w-3xl">
-              <AdSurface houseText={houseText} houseHref={houseHref} />
-            </div>
-          ) : null}
           {community.enabled ? (
             ban ? (
               <p className="mx-auto w-full max-w-3xl rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-center text-[13px] font-medium text-rose-700">
