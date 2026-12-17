@@ -15,7 +15,7 @@ import {
   sponsorSlotAvailabilityMap,
 } from "@/lib/sponsors";
 import { allApps } from "@/lib/software";
-import { readDb } from "@/lib/store";
+import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export default async function SponsorPage({
   searchParams: Promise<{ currency?: string; ai?: string; target?: string }>;
 }) {
   const { currency: wantedCurrency, ai: wantedAi, target: wantedTarget } = await searchParams;
-  const db = readDb();
+  const db = await refreshDb(0);
   const settings = getSiteSettings(db);
   const online = onlinePaymentsEnabled(settings.payments);
   const bookingsOpen = settings.slotBookingOpen;

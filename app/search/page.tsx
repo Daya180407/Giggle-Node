@@ -7,7 +7,7 @@ import { PriceBadge, Stars } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { categoryName } from "@/lib/categories";
 import { buildView, searchAll, trendingAis } from "@/lib/rank";
-import { readDb } from "@/lib/store";
+import { readDb, refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +26,7 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string; reported?: string; sent?: string }>;
 }) {
   const { q = "", reported } = await searchParams;
+  await refreshDb(0);
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   const view = buildView(db);
   const results = searchAll(view, q);

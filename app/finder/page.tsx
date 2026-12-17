@@ -3,7 +3,7 @@ import FinderQuiz from "@/components/FinderQuiz";
 import { getCategories } from "@/lib/categories";
 import { buildView } from "@/lib/rank";
 import { getSiteSettings } from "@/lib/settings";
-import { readDb } from "@/lib/store";
+import { refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function FinderPage() {
-  const db = readDb();
+  const db = await refreshDb(0);
   const view = buildView(db);
   const settings = getSiteSettings(db);
   const categories = getCategories(db);

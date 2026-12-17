@@ -42,7 +42,7 @@ import { criterionAverages } from "@/lib/criteria";
 import ReviewDetail from "@/components/ReviewDetail";
 import { cleanSiteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
-import { readDb } from "@/lib/store";
+import { readDb, refreshDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const db = readDb();
+  const db = await refreshDb(0);
   const ai = db.ai.find((a) => a.slug === slug);
   if (!ai || ai.hidden) return { title: "AI not found" };
   const view = buildView(db);
@@ -84,6 +84,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function AiDetailPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { pricingReport } = await searchParams;
+  await refreshDb(0);
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   // Only the site admin may open another member's profile.
   const viewerIsAdmin = user?.role === "admin";

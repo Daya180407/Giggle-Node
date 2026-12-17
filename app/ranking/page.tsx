@@ -5,7 +5,7 @@ import { USE_CASES, rankUseCase } from "@/lib/usecases";
 import { awaitingRatings, movers } from "@/lib/insight";
 import { formatVotes } from "@/lib/format";
 import { buildView, rankedAis } from "@/lib/rank";
-import { readDb } from "@/lib/store";
+import { refreshDb } from "@/lib/store";
 import { categoryName } from "@/lib/categories";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RankingHubPage() {
-  const db = readDb();
+  const db = await refreshDb(0);
   const view = buildView(db);
   const all = rankedAis(view);
   const totalVotes = all.reduce((sum, stat) => sum + stat.votes, 0);
