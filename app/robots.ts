@@ -13,6 +13,7 @@ const PRIVATE_PATHS = [
   "/owner",
   "/profile",
   "/my-list",
+  "/list",
   "/notifications",
   "/checkout",
   "/payment",

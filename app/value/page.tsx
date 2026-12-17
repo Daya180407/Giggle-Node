@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/value" },
 };
 
-function money(usd: number, _appearance?: AppearanceSettings): string {
+function money(usd: number): string {
   // Prices are always shown in US dollars.
   return `$${usd % 1 === 0 ? usd.toFixed(0) : usd.toFixed(2)}/mo`;
 }
@@ -111,7 +111,7 @@ export default async function ValuePage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold text-white">{bestValue.stat.ai.name}</p>
                     <p className="text-[11px] text-slate-400">
-                      ★ {bestValue.stat.score.toFixed(1)} · {money(bestValue.monthly ?? 0, appearance)} ·{" "}
+                      ★ {bestValue.stat.score.toFixed(1)} · {money(bestValue.monthly ?? 0)} ·{" "}
                       {bestValue.planName}
                     </p>
                   </div>
@@ -174,7 +174,7 @@ export default async function ValuePage() {
                   </div>
                   <span className="hidden text-sm font-bold text-ink sm:block">{row.stat.score.toFixed(1)}</span>
                   <span className="hidden text-xs font-semibold text-slate-600 sm:block">
-                    {money(row.monthly ?? 0, appearance)}
+                    {money(row.monthly ?? 0)}
                   </span>
                   <span className="ml-auto text-right sm:ml-0">
                     <span className="block text-sm font-extrabold text-brand">

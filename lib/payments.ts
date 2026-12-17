@@ -153,6 +153,7 @@ export function maskSecret(value: string): string {
 
 /** Amount in the smallest currency unit (paise / cents), the format Razorpay expects. */
 export function amountInMinorUnits(amount: number, currency = "INR"): number {
+  void currency;
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   return Math.round(amount * 100);
 }

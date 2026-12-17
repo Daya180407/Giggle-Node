@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NextImage from "next/image";
 import { POST_TYPE_LABEL } from "@/lib/categories";
 import { formatDate, readingTime } from "@/lib/rank";
 import type { Post } from "@/lib/types";
@@ -15,12 +16,15 @@ export default function PostCard({ post, featured = false }: { post: Post; featu
         tabIndex={-1}
       >
         {post.coverImage ? (
-          <img
+          <NextImage
             src={post.coverImage}
             alt=""
+            fill
+            unoptimized
+            sizes="(max-width: 640px) 100vw, 33vw"
             loading="lazy"
             decoding="async"
-            className="absolute inset-0 h-full w-full object-cover"
+            className="object-cover"
           />
         ) : (
           <span className="drop-shadow-sm">{post.coverEmoji || "📰"}</span>

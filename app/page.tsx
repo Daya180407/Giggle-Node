@@ -46,7 +46,7 @@ import {
   trendingAis,
   type AiStat,
 } from "@/lib/rank";
-import { refreshDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +74,7 @@ export default async function HomePage({
   searchParams: Promise<{ pricingReport?: string }>;
 }) {
   const { pricingReport } = await searchParams;
-  const db = await refreshDb(0);
+  const db = await requestDb();
   const [user, cookieStore, headerList] = await Promise.all([getCurrentUser(), cookies(), headers()]);
   const settings = getSiteSettings(db);
   const sponsoring = settings.sponsorsEnabled;

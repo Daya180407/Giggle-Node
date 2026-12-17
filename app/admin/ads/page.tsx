@@ -28,13 +28,10 @@ import {
   chatAdLowBalance,
   chatAdMinBudget,
   chatAdProgress,
-  chatAdRates,
   chatAdReportPath,
-  chatAdScheduled,
   chatAdStatus,
   chatAdTerms,
   chatAdViewsLeft,
-  chatAdWeight,
   chatAdsSummary,
   normalizeDevice,
   placementInsights,
@@ -101,7 +98,6 @@ export default async function AdminAdsPage({
   const clickRate = chatAdClickRate(db);
   const minBudget = chatAdMinBudget(db);
   const dailyCap = chatAdDailyCap(db);
-  const chatRates = chatAdRates(db);
   const summary = chatAdsSummary(db);
   const wallets = [...(db.adWallets ?? [])].sort((a, b) => b.balance - a.balance);
   const walletLedger = [...(db.adWalletLedger ?? [])].slice(0, 12);

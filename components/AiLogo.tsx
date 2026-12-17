@@ -1,5 +1,6 @@
 "use client";
 
+import NextImage from "next/image";
 import { useState } from "react";
 import { logoKind } from "@/lib/logo";
 import { BUNDLED_LOGO_SLUGS } from "@/lib/logo-files";
@@ -54,12 +55,13 @@ export default function AiLogo({
         lineHeight: 1,
       }}
     >
-      {showImage ? (
-        <img
+      {showImage && imageSrc ? (
+        <NextImage
           src={imageSrc}
           alt={alt}
           width={size}
           height={size}
+          unoptimized
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}

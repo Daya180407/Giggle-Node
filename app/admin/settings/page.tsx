@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { changePasswordAction, saveSettingsAction } from "@/app/actions";
 import BrandImageField from "@/components/admin/BrandImageField";
-import { AdminSetting, AdminToggle } from "@/components/admin/SettingHelp";
+import { AdminToggle } from "@/components/admin/SettingHelp";
 import { catalogueLogos } from "@/lib/media";
 import { requireAreaPage } from "@/lib/permissions";
 import { getSiteSettings } from "@/lib/settings";

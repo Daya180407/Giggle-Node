@@ -15,7 +15,8 @@ import { buildView, publishedPosts, rankedAis, risingAis } from "@/lib/rank";
 import { absoluteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { placementsFor } from "@/lib/sponsors";
-import { readDb, refreshDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const db = await refreshDb(0);
+  const db = await requestDb();
   const cat = getCategories(db).find((c) => c.slug === slug);
   const title = cat ? `Best ${cat.name} AI Tools (2026) — Real User Ratings` : "All AI Tools Ranked";
   const description = cat
@@ -42,7 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function CategoryPage({ params }: Props) {
   const { slug } = await params;
-  await refreshDb(0);
+  await requestDb();
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   const categories = getCategories(db);
   const cat = categories.find((c) => c.slug === slug);

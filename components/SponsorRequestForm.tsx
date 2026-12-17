@@ -120,7 +120,6 @@ export default function SponsorRequestForm({
         ? "PC software list"
         : "Mobile apps list";
   const chatBudgetInr = inrFromUsd(Math.max(0, budget), rate);
-  const chatEstimate = chatBudgetInr;
   const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, chatBudgetInr) / chatCpm) * 1000) : 0;
   const slotMonthly = slotAvailable ? quoteFor(slot) : 0;
   const termQuote = sponsorTermQuote(slotMonthly, months);

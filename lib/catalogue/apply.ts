@@ -151,14 +151,6 @@ function hash(str: string): number {
   return h >>> 0;
 }
 
-function makeRng(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
 function daysAgo(days: number): string {
   return new Date(Date.now() - days * 86400000).toISOString();
 }

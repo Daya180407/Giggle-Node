@@ -17,6 +17,8 @@ export const DEFAULT_INR_PER_USD = 92;
  * dollars converted at the admin rate. The ?currency= switch overrides detection.
  */
 export function displayCurrency(_country: string | null | undefined, _requested?: string | null): "INR" | "USD" {
+  void _country;
+  void _requested;
   // The public site is global and always shows US dollars. Rupee amounts stay
   // internal for the ledger and gateway; they are never shown in the UI.
   return "USD";
@@ -84,5 +86,6 @@ export function formatConvertedMoney(
 
 /** A short USD label for admin panels and price notes. */
 export function exchangeRateLabel(_rate: number): string {
+  void _rate;
   return "USD";
 }

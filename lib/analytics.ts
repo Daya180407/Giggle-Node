@@ -69,6 +69,7 @@ export function formatMoney(
   value: { planPrice: number; planPriceInr?: number; priceType?: string },
   _appearance?: AppearanceSettings,
 ): string {
+  void _appearance;
   if (value.priceType === "free") return "Free";
   // Site prices are always shown in US dollars, whatever the saved setting says.
   return `$${value.planPrice}/mo`;

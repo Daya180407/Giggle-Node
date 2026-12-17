@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import NextImage from "next/image";
 import { useId, useState } from "react";
 
 export type UploadMedia = { id: string; name: string; url: string };
@@ -85,7 +86,7 @@ export default function CoverImageField({
       <div className="mt-3 grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
         <div className="grid aspect-video place-items-center overflow-hidden rounded-xl border border-line bg-slate-50">
           {value ? (
-            <img src={value} alt="Featured image preview" className="h-full w-full object-cover" />
+            <NextImage src={value} alt="Featured image preview" width={800} height={450} unoptimized className="h-full w-full object-cover" />
           ) : (
             <span className="px-3 text-center text-[11px] text-muted">No featured image yet</span>
           )}
@@ -133,7 +134,7 @@ export default function CoverImageField({
                   value === item.url ? "border-indigo-500 ring-2 ring-indigo-100" : "border-line hover:border-indigo-300"
                 }`}
               >
-                <img src={item.url} alt={item.name} className="h-12 w-full object-cover" />
+                <NextImage src={item.url} alt={item.name} width={48} height={48} unoptimized className="h-12 w-full object-cover" />
               </button>
             ))}
           </div>

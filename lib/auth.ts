@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { SESSION_MAX_AGE_SECONDS, createSessionToken, readSessionToken, verifyPassword } from "./crypto";
-import { readDb, refreshDb } from "./store";
+import { refreshDb } from "./store";
 import type { DB, User } from "./types";
 
 export const SESSION_COOKIE = "gn_session";

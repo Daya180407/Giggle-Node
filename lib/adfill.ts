@@ -4,7 +4,6 @@ import {
   chatAdDestination,
   chatAdDailyCapped,
   chatAdTerms,
-  chatAdWeight,
   isChatAdLive,
   normalizeDevice,
   placementDestination,

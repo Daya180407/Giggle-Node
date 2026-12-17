@@ -1,5 +1,6 @@
 "use client";
 
+import NextImage from "next/image";
 import { useState } from "react";
 import { saveMediaAction } from "@/app/actions";
 
@@ -98,7 +99,7 @@ export default function MediaUploader() {
 
       {prepared ? (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-slate-50/60 p-3">
-          <img src={prepared.dataUrl} alt="Preview" className="h-16 w-16 rounded-lg border border-line object-cover" />
+          <NextImage src={prepared.dataUrl} alt="Preview" width={64} height={64} unoptimized className="h-16 w-16 rounded-lg border border-line object-cover" />
           <div className="min-w-0 flex-1 text-xs">
             <p className="truncate font-semibold text-ink">{prepared.name}</p>
             <p className="text-muted">

@@ -3,6 +3,7 @@ import type { AppEntry } from "./apps/types";
 import type { Ai, AppearanceSettings, DB, SubscriptionPlan } from "./types";
 
 export function formatPlanPrice(plan: SubscriptionPlan, _appearance?: AppearanceSettings): string {
+  void _appearance;
   if (plan.priceMonthly <= 0) return "Free";
   // The catalogue is priced in USD everywhere; rupee prices are legacy data only.
   const usd = plan.priceMonthly;

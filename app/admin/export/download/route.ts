@@ -11,11 +11,21 @@ export async function GET() {
   }
 
   const db = readDb();
-      const safeUsers = db.users.map(
-      ({ passwordHash, resetTokenHash, resetTokenExpiresAt, verifyTokenHash, verifyTokenExpiresAt, ...safe }) => safe,
-    );
+  const safeUsers = db.users.map((user) => {
+    const safe: Record<string, unknown> = { ...user };
+    delete safe.passwordHash;
+    delete safe.resetTokenHash;
+    delete safe.resetTokenExpiresAt;
+    delete safe.verifyTokenHash;
+    delete safe.verifyTokenExpiresAt;
+    return safe;
+  });
   // Owner logins are separate accounts; their hashes never leave the server.
-  const safeOwners = (db.ownerAccounts ?? []).map(({ passwordHash, ...safe }) => safe);
+  const safeOwners = (db.ownerAccounts ?? []).map((owner) => {
+    const safe: Record<string, unknown> = { ...owner };
+    delete safe.passwordHash;
+    return safe;
+  });
   const settings = getSiteSettings(db);
   // Provider keys and the Google OAuth secret never leave the server in a backup.
   const safeSettings = {

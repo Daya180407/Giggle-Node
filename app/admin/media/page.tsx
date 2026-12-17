@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NextImage from "next/image";
 import { deleteMediaAction, setLogoMediaAction } from "@/app/actions";
 import AiLogo from "@/components/AiLogo";
 import MediaUploader from "@/components/admin/MediaUploader";
@@ -68,9 +69,12 @@ export default async function AdminMediaPage({
             {media.map((item) => (
               <div key={item.id} className="rounded-xl border border-line p-2">
                 <div className="flex gap-2">
-                  <img
+                  <NextImage
                     src={item.url}
                     alt={item.name}
+                    width={64}
+                    height={64}
+                    unoptimized
                     className="h-16 w-16 shrink-0 rounded-lg border border-line bg-white object-cover"
                   />
                   <div className="min-w-0 flex-1">
@@ -123,7 +127,7 @@ export default async function AdminMediaPage({
                 className="flex min-w-0 flex-col items-center gap-1 rounded-xl border border-line p-2 text-center"
                 title={logo.name}
               >
-                <img src={logo.url} alt={logo.name} className="h-9 w-9 rounded-lg object-contain" />
+                <NextImage src={logo.url} alt={logo.name} width={36} height={36} unoptimized className="h-9 w-9 rounded-lg object-contain" />
                 <span className="w-full truncate text-[10px] text-slate-600">{logo.name}</span>
               </div>
             ))}

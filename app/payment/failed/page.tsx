@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { formatConvertedMoney, inrPerUsd } from "@/lib/currency";
 import { canRetryPayment, paymentMethodLabel } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
-import { refreshDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export default async function PaymentFailedPage({
   searchParams: Promise<{ id?: string; reason?: string }>;
 }) {
   const { id, reason = "" } = await searchParams;
-  const db = await refreshDb(0);
+  const db = await requestDb();
   const payment = (db.payments ?? []).find((row) => row.id === id);
   if (!payment) notFound();
   // A paid order must never show the failure page: an old or copied link would

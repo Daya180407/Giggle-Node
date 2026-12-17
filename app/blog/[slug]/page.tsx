@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NextImage from "next/image";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -121,9 +122,12 @@ export default async function PostPage({ params }: Props) {
         <p className="mt-2 text-base text-slate-600">{post.excerpt}</p>
 
         {post.coverImage ? (
-          <img
+          <NextImage
             src={post.coverImage}
             alt={post.title}
+            width={1200}
+            height={630}
+            unoptimized
             className="mt-4 h-40 w-full rounded-2xl object-cover sm:h-56"
           />
         ) : (
@@ -213,7 +217,7 @@ export default async function PostPage({ params }: Props) {
           <Link href={`/blog/${nextPost.slug}`} className="card card-hover flex items-center gap-4 p-4">
             <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-indigo-50 text-2xl">
               {nextPost.coverImage ? (
-                <img src={nextPost.coverImage} alt="" className="h-full w-full object-cover" />
+                <NextImage src={nextPost.coverImage} alt="" width={48} height={48} unoptimized className="h-full w-full object-cover" />
               ) : (
                 nextPost.coverEmoji
               )}

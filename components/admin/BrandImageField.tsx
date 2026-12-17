@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import NextImage from "next/image";
 import { useId, useState } from "react";
 
 export type UploadMedia = { id: string; name: string; url: string };
@@ -86,7 +87,7 @@ export default function BrandImageField({
         </div>
         <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-white">
           {value ? (
-            <img src={value} alt="Brand logo preview" className="h-full w-full object-contain p-1" />
+            <NextImage src={value} alt="Brand logo preview" width={56} height={56} unoptimized className="h-full w-full object-contain p-1" />
           ) : (
             <span className="text-lg">🤖</span>
           )}
@@ -135,7 +136,7 @@ export default function BrandImageField({
                   value === item.url ? "border-indigo-500 ring-2 ring-indigo-100" : "border-line hover:border-indigo-300"
                 }`}
               >
-                <img src={item.url} alt={item.name} className="h-10 w-full object-contain" />
+                <NextImage src={item.url} alt={item.name} width={40} height={40} unoptimized className="h-10 w-full object-contain" />
               </button>
             ))}
           </div>

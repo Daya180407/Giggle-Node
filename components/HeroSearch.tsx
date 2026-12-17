@@ -126,7 +126,6 @@ export default function HeroSearch() {
             onFocus={() => suggestions.length > 0 && setOpen(true)}
             aria-label="Search AI tools by name, category or task"
             aria-autocomplete="list"
-            aria-expanded={open}
             className="search-input relative bg-transparent text-ink"
             autoComplete="off"
           />

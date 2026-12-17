@@ -3,11 +3,14 @@ import type { Metadata } from "next";
 import AiCard from "@/components/AiCard";
 import AiSearchResults from "@/components/AiSearchResults";
 import PostCard from "@/components/PostCard";
+import RecentSearches from "@/components/RecentSearches";
 import { PriceBadge, Stars } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { categoryName } from "@/lib/categories";
+import { categoryName, getCategories } from "@/lib/categories";
 import { buildView, searchAll, trendingAis } from "@/lib/rank";
-import { readDb, refreshDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
+import type { Platform } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -19,27 +22,92 @@ export const metadata: Metadata = {
 };
 
 const SUGGESTIONS = ["chatgpt", "video", "coding", "free", "youtube", "thumbnail", "music", "writing"];
+const PLATFORMS: { value: string; label: string }[] = [
+  { value: "web", label: "Web" },
+  { value: "android", label: "Android" },
+  { value: "pc", label: "PC / Desktop" },
+];
 
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; reported?: string; sent?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    category?: string;
+    platform?: string;
+    price?: string;
+    minRating?: string;
+    sort?: string;
+    reported?: string;
+    sent?: string;
+  }>;
 }) {
-  const { q = "", reported } = await searchParams;
-  await refreshDb(0);
+  const {
+    q = "",
+    category = "",
+    platform = "",
+    price = "",
+    minRating = "",
+    sort = "",
+    reported,
+  } = await searchParams;
+  await requestDb();
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   const view = buildView(db);
   const results = searchAll(view, q);
   const saved = new Set(user ? db.bookmarks.filter((b) => b.userId === user.id).map((b) => b.aiId) : []);
+  const categories = getCategories(db);
+  const phrase = q.trim();
+  const hasFilters = Boolean(category || platform || price || minRating || sort);
+  const active = Boolean(phrase || hasFilters);
+
+  let ais = phrase ? [...results.ais] : [...view.aiStats.values()].filter((s) => !s.ai.hidden);
+  if (category) ais = ais.filter((s) => s.ai.category === category);
+  if (platform) {
+    ais = ais.filter((s) => (s.ai.platforms ?? ["web"]).includes(platform as Platform));
+  }
+  if (price === "free") ais = ais.filter((s) => s.ai.priceType !== "paid");
+  if (price === "paid") ais = ais.filter((s) => s.ai.priceType === "paid");
+  if (minRating) {
+    const min = Number(minRating);
+    if (Number.isFinite(min) && min > 0) ais = ais.filter((s) => s.votes > 0 && s.score >= min);
+  }
+  if (sort === "rating") ais.sort((a, b) => b.score - a.score || b.votes - a.votes);
+  else if (sort === "votes") ais.sort((a, b) => b.votes - a.votes || b.score - a.score);
+  else if (sort === "price") ais.sort((a, b) => a.ai.planPrice - b.ai.planPrice || b.score - a.score);
+  else if (sort === "name") ais.sort((a, b) => a.ai.name.localeCompare(b.ai.name));
+
+  const models = phrase
+    ? results.models.filter((m) => {
+        if (category && m.ai.category !== category) return false;
+        if (price === "free" && m.model.priceType === "paid") return false;
+        if (price === "paid" && m.model.priceType !== "paid") return false;
+        if (minRating && !(m.votes > 0 && m.score >= Number(minRating))) return false;
+        return true;
+      })
+    : [];
+  const posts = phrase ? results.posts : [];
+
+  const query = new URLSearchParams();
+  if (phrase) query.set("q", phrase);
+  if (category) query.set("category", category);
+  if (platform) query.set("platform", platform);
+  if (price) query.set("price", price);
+  if (minRating) query.set("minRating", minRating);
+  if (sort) query.set("sort", sort);
+  const queryString = query.toString();
+  const backHref = queryString ? `/search?${queryString}` : "/search";
+  const resetHref = phrase ? `/search?q=${encodeURIComponent(phrase)}` : "/search";
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <span className="eyebrow">Search</span>
       <h1 className="display mt-1.5 text-3xl text-ink sm:text-4xl">
-        {q ? `Results for “${q}”` : "Find your next AI tool"}
+        {phrase ? `Results for “${phrase}”` : hasFilters ? "Filtered AI tools" : "Find your next AI tool"}
       </h1>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-        Search by tool, model, category or task — for example “free coding” or “AI for YouTube thumbnails”.
+        Search by tool, model, category or task — for example “free coding” or “AI for YouTube thumbnails”. Add filters
+        for price, platform and rating.
       </p>
 
       {reported ? (
@@ -68,11 +136,62 @@ export default async function SearchPage({
           />
           <button className="btn btn-primary shrink-0 !rounded-full !px-4">Search</button>
         </div>
+        {category ? <input type="hidden" name="category" value={category} /> : null}
+        {platform ? <input type="hidden" name="platform" value={platform} /> : null}
+        {price ? <input type="hidden" name="price" value={price} /> : null}
+        {minRating ? <input type="hidden" name="minRating" value={minRating} /> : null}
+        {sort ? <input type="hidden" name="sort" value={sort} /> : null}
       </form>
 
-      {q ? <AiSearchResults query={q} /> : null}
+      <RecentSearches query={q} />
 
-      {!q ? (
+      <form action="/search" className="card mt-4 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto_auto]">
+        {phrase ? <input type="hidden" name="q" value={phrase} /> : null}
+        <select name="category" defaultValue={category} className="field !py-2 text-xs" aria-label="Category">
+          <option value="">All categories</option>
+          {categories.map((item) => (
+            <option key={item.slug} value={item.slug}>
+              {item.emoji} {item.name}
+            </option>
+          ))}
+        </select>
+        <select name="platform" defaultValue={platform} className="field !py-2 text-xs" aria-label="Platform">
+          <option value="">Any platform</option>
+          {PLATFORMS.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        <select name="price" defaultValue={price} className="field !py-2 text-xs" aria-label="Price">
+          <option value="">Any pricing</option>
+          <option value="free">Free tier available</option>
+          <option value="paid">Paid only</option>
+        </select>
+        <select name="minRating" defaultValue={minRating} className="field !py-2 text-xs" aria-label="Minimum rating">
+          <option value="">Any rating</option>
+          <option value="3">3★ and above</option>
+          <option value="4">4★ and above</option>
+          <option value="4.5">4.5★ and above</option>
+        </select>
+        <select name="sort" defaultValue={sort} className="field !py-2 text-xs" aria-label="Sort results">
+          <option value="">Best match</option>
+          <option value="rating">Highest rated</option>
+          <option value="votes">Most votes</option>
+          <option value="price">Lowest price</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        <button className="btn btn-primary !py-2 text-xs">Apply filters</button>
+        {hasFilters ? (
+          <Link href={resetHref} className="btn btn-ghost !py-2 text-xs">
+            Reset
+          </Link>
+        ) : null}
+      </form>
+
+      {phrase ? <AiSearchResults query={q} /> : null}
+
+      {!active ? (
         <div className="mt-8 space-y-8">
           <div>
             <h2 className="text-sm font-bold text-slate-500">Popular searches</h2>
@@ -99,26 +218,34 @@ export default async function SearchPage({
         </div>
       ) : (
         <div className="mt-8 space-y-10">
-          {results.ais.length ? (
+          {ais.length || models.length || posts.length ? null : (
+            <div className="card p-8 text-center">
+              <p className="text-sm text-muted">No results match these words and filters.</p>
+              <Link href={resetHref} className="btn btn-primary mt-4">
+                Clear filters
+              </Link>
+            </div>
+          )}
+          {ais.length ? (
             <section>
               <h2 className="display mb-3 text-xl text-ink">
-                AI tools <span className="text-slate-400">({results.ais.length})</span>
+                AI tools <span className="text-slate-400">({ais.length})</span>
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {results.ais.map((s) => (
-                  <AiCard key={s.ai.id} stat={s} saved={saved.has(s.ai.id)} back={`/search?q=${encodeURIComponent(q)}`} />
+                {ais.map((s) => (
+                  <AiCard key={s.ai.id} stat={s} saved={saved.has(s.ai.id)} back={backHref} />
                 ))}
               </div>
             </section>
           ) : null}
 
-          {results.models.length ? (
+          {models.length ? (
             <section>
               <h2 className="display mb-3 text-xl text-ink">
-                Models <span className="text-slate-400">({results.models.length})</span>
+                Models <span className="text-slate-400">({models.length})</span>
               </h2>
               <div className="card divide-y divide-line overflow-hidden">
-                {results.models.map((m) => (
+                {models.map((m) => (
                   <Link
                     key={m.model.id}
                     href={`/ai/${m.ai.slug}/${m.model.slug}`}
@@ -143,13 +270,13 @@ export default async function SearchPage({
             </section>
           ) : null}
 
-          {results.posts.length ? (
+          {posts.length ? (
             <section>
               <h2 className="display mb-3 text-xl text-ink">
-                Guides <span className="text-slate-400">({results.posts.length})</span>
+                Guides <span className="text-slate-400">({posts.length})</span>
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {results.posts.map((p) => (
+                {posts.map((p) => (
                   <PostCard key={p.id} post={p} />
                 ))}
               </div>

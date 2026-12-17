@@ -14,7 +14,8 @@ import {
   pollIsOpen,
   pollResults,
 } from "@/lib/polls";
-import { readDb, refreshDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PollsPage() {
-  await refreshDb(0);
+  await requestDb();
   const [db, user, cookieStore] = await Promise.all([readDb(), getCurrentUser(), cookies()]);
   // Guests vote once per device; their pick cookie only remembers the option.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);

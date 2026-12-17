@@ -423,6 +423,7 @@ export async function runAiSearch(
 }
 
 export function cacheLimitHit(db: DB, settings: SiteSettings): { perMinute: number; daily: number } {
+  void settings;
   const now = Date.now();
   const requests = (db.searchRequests ?? []).filter((r) => now - +new Date(r.at) < 86400000);
   const minute = requests.filter((r) => now - +new Date(r.at) < 60000).length;

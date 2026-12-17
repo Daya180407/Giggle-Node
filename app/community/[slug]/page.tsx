@@ -18,7 +18,6 @@ import {
   findCommunityRoom,
   humanBytes,
   isCommunityMember,
-  KIND_LABELS,
   REPORT_REASONS,
   sweepCommunityMessages,
 } from "@/lib/community-chat";

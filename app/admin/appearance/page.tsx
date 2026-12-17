@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NextImage from "next/image";
 import { saveAppearanceAction } from "@/app/actions";
 import { DEFAULT_INR_PER_USD, formatConvertedMoney } from "@/lib/currency";
 import { requireAreaPage } from "@/lib/permissions";
@@ -181,9 +182,12 @@ export default async function AdminAppearancePage({
             </div>
             <div className="flex items-center gap-2">
               {appearance.logoImage ? (
-                <img
+                <NextImage
                   src={appearance.logoImage}
                   alt="Current logo"
+                  width={48}
+                  height={48}
+                  unoptimized
                   className="h-12 w-12 rounded-xl border border-line bg-white object-cover"
                 />
               ) : (

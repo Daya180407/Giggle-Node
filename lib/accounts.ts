@@ -170,6 +170,21 @@ export async function migrateDb(db: DB): Promise<boolean> {
     changed = true;
   }
 
+  // Earlier catalogue migrations appended seed prompts more than once. Keep
+  // one row per prompt id so React lists and admin editors stay duplicate-free.
+  if (Array.isArray(db.prompts) && db.prompts.length) {
+    const seenPromptIds = new Set<string>();
+    const uniquePrompts = db.prompts.filter((prompt) => {
+      if (!prompt?.id || seenPromptIds.has(prompt.id)) return false;
+      seenPromptIds.add(prompt.id);
+      return true;
+    });
+    if (uniquePrompts.length !== db.prompts.length) {
+      db.prompts = uniquePrompts;
+      changed = true;
+    }
+  }
+
   const collections = [
     "notifications",
     "emailOutbox",

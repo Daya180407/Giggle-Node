@@ -37,7 +37,7 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }
 
-export default {
+const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
@@ -97,3 +97,5 @@ export default {
     return json({ ok: false, error: "not found" }, 404);
   },
 };
+
+export default worker;

@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import CompareBuilder from "@/components/CompareBuilder";
+import { SaveComparisonButton, SavedComparisons } from "@/components/ComparisonTools";
+import ShareButton from "@/components/ShareButton";
 import { AiLogo, PriceBadge, Stars, Trend } from "@/components/ui";
 import { formatMoney } from "@/lib/analytics";
 import { formatVotes } from "@/lib/format";
@@ -291,9 +293,11 @@ export default async function ComparePage({ params }: Props) {
           ) : null}
 
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href={`/compare/${stats.map((s) => s.ai.slug).join("-vs-")}`} className="btn btn-ghost text-xs">
-              Shareable link
-            </Link>
+            <SaveComparisonButton
+              slugs={stats.map((s) => s.ai.slug)}
+              title={stats.map((s) => s.ai.name).join(" vs ")}
+            />
+            <ShareButton title={`${stats.map((s) => s.ai.name).join(" vs ")} — GiggleNode comparison`} />
             <Link href="/compare" className="btn btn-ghost text-xs">
               New comparison
             </Link>
@@ -330,6 +334,7 @@ export default async function ComparePage({ params }: Props) {
           </div>
         </div>
       )}
+      <SavedComparisons />
     </div>
   );
 }

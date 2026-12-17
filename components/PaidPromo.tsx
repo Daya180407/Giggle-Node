@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AiLogo from "@/components/AiLogo";
 import { PriceBadge, Stars } from "@/components/ui";
 import { formatVotes } from "@/lib/format";
@@ -42,7 +42,7 @@ export default function PaidPromo({
   subtitle?: string;
   rotationSeconds?: number;
 }) {
-  const activeRows = rows.filter((row) => row.length > 0).slice(0, 3);
+  const activeRows = useMemo(() => rows.filter((row) => row.length > 0).slice(0, 3), [rows]);
   const [indexes, setIndexes] = useState<Record<number, number>>({});
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const rotating = activeRows.some((row) => row.length > 1);
@@ -62,7 +62,7 @@ export default function PaidPromo({
       });
     }, seconds * 1000);
     return () => window.clearInterval(timer);
-  }, [rotating, rotationSeconds, hoveredRow, rows]);
+  }, [rotating, rotationSeconds, hoveredRow, activeRows]);
 
   if (!activeRows.length) return null;
 

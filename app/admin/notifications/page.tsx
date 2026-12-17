@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NewsletterTemplatePicker from "@/components/admin/NewsletterTemplatePicker";
 import {
   broadcastNotificationAction,
   deleteEmailAction,
@@ -212,6 +213,7 @@ export default async function AdminNotificationsPage({
 
           <section className="card p-4 sm:p-5">
             <h3 className="text-sm font-bold">Weekly Top 5 AI newsletter</h3>
+            <NewsletterTemplatePicker />
             <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_160px]">
               <div>
                 <label className="label" htmlFor="newsletterSubject">

@@ -3,7 +3,7 @@ import FinderQuiz from "@/components/FinderQuiz";
 import { getCategories } from "@/lib/categories";
 import { buildView } from "@/lib/rank";
 import { getSiteSettings } from "@/lib/settings";
-import { refreshDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function FinderPage() {
-  const db = await refreshDb(0);
+  const db = await requestDb();
   const view = buildView(db);
   const settings = getSiteSettings(db);
   const categories = getCategories(db);
@@ -32,6 +32,7 @@ export default async function FinderPage() {
       votes: s.votes,
       bestFor: s.ai.bestFor.join(" · "),
       website: s.ai.website,
+      platforms: s.ai.platforms ?? ["web"],
     }))
     .sort((a, b) => b.score - a.score);
 

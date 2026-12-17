@@ -42,7 +42,8 @@ import { criterionAverages } from "@/lib/criteria";
 import ReviewDetail from "@/components/ReviewDetail";
 import { cleanSiteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
-import { readDb, refreshDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,7 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const db = await refreshDb(0);
+  const db = await requestDb();
   const ai = db.ai.find((a) => a.slug === slug);
   if (!ai || ai.hidden) return { title: "AI not found" };
   const view = buildView(db);
@@ -84,7 +85,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function AiDetailPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { pricingReport } = await searchParams;
-  await refreshDb(0);
+  await requestDb();
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   // Only the site admin may open another member's profile.
   const viewerIsAdmin = user?.role === "admin";
@@ -863,9 +864,19 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
                     ) : null}
                     {(replies.get(rating.id) ?? []).map((reply) => (
                       <div key={reply.id} className="mt-2 border-l-2 border-brand pl-3">
-                        <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-brand">
+                        <p className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-brand">
                           <AiLogo slug={ai.slug} logo={ai.logo} color={ai.color} size={18} rounded="rounded-md" />
                           Reply from {reply.vendorName}
+                          {Boolean(ai.claim && reply.email.toLowerCase() === ai.claim.email.toLowerCase()) ||
+                          reply.vendorName.includes("· Owner") ? (
+                            <span className="chip bg-emerald-50 px-1.5 py-0 text-[9px] font-bold normal-case tracking-normal text-emerald-700">
+                              ✓ Verified owner
+                            </span>
+                          ) : reply.vendorName.includes("GiggleNode") ? (
+                            <span className="chip bg-slate-100 px-1.5 py-0 text-[9px] font-bold normal-case tracking-normal text-slate-600">
+                              GiggleNode team
+                            </span>
+                          ) : null}
                         </p>
                         <p className="mt-0.5 text-xs leading-relaxed text-slate-700">{reply.body}</p>
                         <p className="mt-0.5 text-[10px] text-muted">{timeAgo(reply.createdAt)}</p>

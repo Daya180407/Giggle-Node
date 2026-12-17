@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { toggleListShareAction } from "@/app/actions";
 import AiCard from "@/components/AiCard";
 import AiLogo from "@/components/AiLogo";
+import CopyPathButton from "@/components/CopyPathButton";
 import { getCurrentUser } from "@/lib/auth";
 import { buildView } from "@/lib/rank";
 import { readDb } from "@/lib/store";
@@ -13,7 +15,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function MyListPage() {
+export default async function MyListPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ share?: string }>;
+}) {
+  const { share } = await searchParams;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   if (!user) {
     return (
@@ -55,6 +62,42 @@ export default async function MyListPage() {
         <Link href="/category/all" className="btn btn-ghost">
           Find more AI →
         </Link>
+      </div>
+
+      {share === "on" ? (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
+          Public share link is on. Anyone with the link can view this list.
+        </div>
+      ) : share === "off" ? (
+        <div className="mt-4 rounded-xl border border-line bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700">
+          Public sharing is off. Old links no longer work.
+        </div>
+      ) : null}
+
+      <div className="card mt-4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-ink">Share this list publicly</p>
+            <p className="mt-0.5 text-xs text-muted">
+              Create a read-only link. Visitors can see your saved tools, but not your email or account.
+            </p>
+          </div>
+          <form action={toggleListShareAction}>
+            <input type="hidden" name="enable" value={user.listShareToken ? "off" : "on"} />
+            <button className={`btn !py-2 text-xs ${user.listShareToken ? "btn-ghost" : "btn-primary"}`}>
+              {user.listShareToken ? "Stop sharing" : "Create share link"}
+            </button>
+          </form>
+        </div>
+        {user.listShareToken ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
+            <code className="min-w-0 flex-1 truncate text-xs text-slate-700">/list/{user.listShareToken}</code>
+            <Link href={`/list/${user.listShareToken}`} className="btn btn-ghost !py-1.5 text-xs">
+              Open
+            </Link>
+            <CopyPathButton path={`/list/${user.listShareToken}`} />
+          </div>
+        ) : null}
       </div>
 
       {stats.length ? (

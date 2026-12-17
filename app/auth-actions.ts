@@ -11,6 +11,13 @@ import {
   verifyCredentials,
 } from "@/lib/auth";
 import { hashPassword, randomToken, sha256Hex } from "@/lib/crypto";
+import {
+  clearAuthToken,
+  countMatchingEvents,
+  findUserByTokenHash,
+  MIN_PASSWORD as SHARED_MIN_PASSWORD,
+  signupValidationError,
+} from "@/lib/auth-flow";
 import { publicHostFor } from "@/lib/allowed-origins";
 import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 
@@ -47,7 +54,7 @@ export type AuthState = {
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MIN_PASSWORD = 8;
+const MIN_PASSWORD = SHARED_MIN_PASSWORD;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
 const RESET_WINDOW_MS = 60 * 60 * 1000;
@@ -192,14 +199,12 @@ function pruneAuthEvents(db: DB) {
 }
 
 function countEvents(db: DB, kind: AuthEvent["kind"], ip: string, windowMs: number): number {
-  const cutoff = Date.now() - windowMs;
-  return db.authEvents.filter((e) => e.kind === kind && e.ip === ip && +new Date(e.at) > cutoff).length;
+  return countMatchingEvents(db.authEvents, { kind, ip, windowMs });
 }
 
 /** Attempts aimed at one account, counted without looking at the source IP. */
 function countAccountEvents(db: DB, kind: AuthEvent["kind"], who: string, windowMs: number): number {
-  const cutoff = Date.now() - windowMs;
-  return db.authEvents.filter((e) => e.kind === kind && e.who === who && +new Date(e.at) > cutoff).length;
+  return countMatchingEvents(db.authEvents, { kind, who, windowMs });
 }
 
 /* -------------------------------- login ------------------------------- */
@@ -369,20 +374,26 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   const confirm = String(formData.get("confirm") ?? "");
   const next = safeNext(String(formData.get("next") ?? "/profile"));
 
-  if (name.length < 2) return { ok: false, error: "Please enter your name (at least 2 characters)." };
-  if (!EMAIL_RE.test(email)) return { ok: false, error: "Please enter a valid email address." };
-  if (password.length < MIN_PASSWORD) {
-    return { ok: false, error: `Password must be at least ${MIN_PASSWORD} characters long.` };
-  }
-  if (password !== confirm) return { ok: false, error: "The passwords do not match." };
+  const inputError = signupValidationError({
+    name,
+    emailValid: EMAIL_RE.test(email),
+    password,
+    confirm,
+    allowSignups: true,
+    emailExists: false,
+  });
+  if (inputError) return { ok: false, error: inputError };
 
   const db = await refreshDb();
-  if (!getSiteSettings(db).allowSignups) {
-    return { ok: false, error: "New signups are paused right now. Please try again later." };
-  }
-  if (db.users.some((u) => u.email.toLowerCase() === email)) {
-    return { ok: false, error: "This email is already registered. Please log in." };
-  }
+  const stateError = signupValidationError({
+    name,
+    emailValid: true,
+    password,
+    confirm,
+    allowSignups: getSiteSettings(db).allowSignups,
+    emailExists: db.users.some((u) => u.email.toLowerCase() === email),
+  });
+  if (stateError) return { ok: false, error: stateError };
   // Creating the row without a way to send its verification link would leave
   // the account permanently unverified, so refuse before writing anything.
   if (!mailerConfigured()) {
@@ -523,9 +534,7 @@ export async function resetPasswordAction(_prev: AuthState, formData: FormData):
   if (password !== confirm) return { ok: false, error: "The passwords do not match." };
 
   const tokenHash = await sha256Hex(token);
-  const user = (await refreshDb()).users.find(
-    (u) => u.resetTokenHash === tokenHash && u.resetTokenExpiresAt && +new Date(u.resetTokenExpiresAt) > Date.now(),
-  );
+  const user = findUserByTokenHash((await refreshDb()).users, tokenHash, "reset");
   if (!user) {
     return { ok: false, error: "This reset link is invalid or has expired. Please request a new one." };
   }
@@ -535,8 +544,7 @@ export async function resetPasswordAction(_prev: AuthState, formData: FormData):
     const target = d.users.find((u) => u.id === user.id);
     if (target) {
       target.passwordHash = passwordHash;
-      delete target.resetTokenHash;
-      delete target.resetTokenExpiresAt;
+      clearAuthToken(target, "reset");
     }
   });
   await flushPendingWrites();

@@ -1013,78 +1013,11 @@ const CATEGORY_PRO: Record<CategorySlug, string> = {
   specialized: "Ek focused, high-value kaam ke liye bana hai",
 };
 
-const USER_NAMES = [
-  "Aarav Sharma", "Priya Nair", "Rohit Verma", "Sneha Iyer", "Kabir Khan", "Ananya Das",
-  "Vikram Patel", "Meera Joshi", "Rahul Gupta", "Ishita Bose", "Arjun Reddy", "Tanya Singh",
-  "Dev Malhotra", "Nisha Rao", "Aditya Kulkarni", "Pooja Menon", "Sahil Chopra", "Riya Bhatt",
-  "Karan Mehta", "Divya Pillai", "Manav Shah", "Sara Ali", "Nikhil Jain", "Aditi Desai",
-  "Yash Thakur", "Zoya Siddiqui", "Aman Soni", "Kavya Ramesh", "Varun Saxena", "Neha Kapoor",
-];
-
-const REVIEWS: string[] = [
-  "Mera daily workflow ka hissa ban gaya hai, time bahut bacha raha hai.",
-  "Output quality achhi hai, par kabhi kabhi extra edit karna padta hai.",
-  "Free plan me hi kaafi kaam ho jata hai. Beginners ke liye perfect.",
-  "Speed impressive hai, lekin pricing thodi zyada lagti hai.",
-  "Hindi prompts bhi samajh leta hai, ye sabse badi baat hai.",
-  "Accuracy acchi hai. Complex tasks me ek-do baar galat bhi jata hai.",
-  "Interface simple hai, koi learning curve nahi. Family ko bhi bata diya.",
-  "Team ke liye liya hai, sab log use kar rahe hain. Worth it.",
-  "Kuch features paid me hain jo free hone chahiye the.",
-  "Compare karke dekha, yahi sabse balanced nikla. Recommend karunga.",
-  "Reliability kabhi kabhi issue karti hai, downtime aata hai.",
-  "Output ka tone natural hai, AI jaisa flat nahi lagta.",
-  "Long documents ke liye best. 50 page PDF bhi handle kar liya.",
-  "Mobile app thoda slow hai, par desktop pe mast chalta hai.",
-  "Isse pehle main 3 tools use karta tha, ab ek hi kaafi hai.",
-  "Beginner hoon, phir bhi pehle din se useful output mila.",
-  "Pricing page confusing hai, plans clearly likhne chahiye.",
-  "Customer support ne 2 din me reply kiya, thoda slow.",
-  "Result consistent hai, isliye client work me bharosa hai.",
-  "Quality ke hisaab se sasta hai. Value for money.",
-  "Coding tasks me kabhi kabhi hallucinate karta hai, dhyan rakhna.",
-  "Achha hai but free limit jaldi khatam ho jati hai.",
-  "Maine apne students ko suggest kiya, sabko pasand aaya.",
-  "Export options limited hain, aur chahiye.",
-  "Ye tool try karke hi samajh aayega, demo version rakho.",
-  "Language support strong hai, regional languages bhi try karo.",
-  "Small business ke liye perfect, enterprise features ki zarurat nahi.",
-  "BC update ke baad aur fast ho gaya hai.",
-  "Iska API documentation achha hai, integrate karna easy tha.",
-  "Mujhe sirf ek problem hai: mobile pe copy karna mushkil hai.",
-];
-
-function makeRng(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-function hashCode(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function gaussian(rng: () => number) {
-  const u = Math.max(rng(), 1e-6);
-  const v = rng();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
-
 function isoDaysAgo(days: number, hourOffset = 0): string {
   const base = Date.now() - days * 86400000 - hourOffset * 3600000;
   return new Date(base).toISOString();
 }
 
-function pick<T>(rng: () => number, arr: T[]): T {
-  return arr[Math.floor(rng() * arr.length) % arr.length];
-}
 
 const PROMPT_TEMPLATES = [
   (ai: string, cat: string) => ({
@@ -1393,7 +1326,7 @@ export function buildSeed(): DB {
     createdAt: isoDaysAgo(400),
   });
 
-  AI_SEED.forEach((seed, aiIndex) => {
+  AI_SEED.forEach((seed) => {
     const aiId = `ai_${seed.slug}`;
     ai.push({
       id: aiId,
@@ -1429,7 +1362,7 @@ export function buildSeed(): DB {
       createdAt: seed.createdAt,
     });
 
-    seed.models.forEach((m, mIndex) => {
+    seed.models.forEach((m) => {
       const slug = m.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")

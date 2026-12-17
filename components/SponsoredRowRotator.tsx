@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AdTrackerView from "@/components/AdTrackerView";
-import { AiLogo, PriceBadge, SponsoredTag, Stars } from "@/components/ui";
+import { AiLogo, PriceBadge, SponsoredTag } from "@/components/ui";
 import { formatVotes } from "@/lib/format";
 import { RATED_MIN_VOTES, type AiStat } from "@/lib/rank";
 import type { SponsorPlacement } from "@/lib/types";

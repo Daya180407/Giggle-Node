@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import NextImage from "next/image";
 import { useId, useState } from "react";
 import { logoKind, normalizeAiLogo, type LogoKind } from "@/lib/logo";
 
@@ -176,7 +177,7 @@ export default function LogoField({
                         : "border-line hover:border-indigo-300"
                     }`}
                   >
-                    <img src={item.url} alt={item.name} className="h-12 w-full object-contain" />
+                    <NextImage src={item.url} alt={item.name} width={48} height={48} unoptimized className="h-12 w-full object-contain" />
                     <span className="mt-1 block truncate text-[9.5px] text-muted">{item.name}</span>
                   </button>
                 ))
@@ -212,7 +213,7 @@ export default function LogoField({
 
           {image ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-slate-50/70 p-2">
-              <img src={image} alt="Selected logo" className="h-10 w-10 rounded-md border border-line bg-white object-contain" />
+              <NextImage src={image} alt="Selected logo" width={40} height={40} unoptimized className="h-10 w-10 rounded-md border border-line bg-white object-contain" />
               <p className="text-[11px] text-muted">Selected image will be saved as the logo.</p>
               <button
                 type="button"
@@ -255,7 +256,7 @@ export default function LogoField({
           aria-hidden
         >
           {previewKind === "image" ? (
-            <img src={preview} alt="" className="h-full w-full object-contain p-1" />
+            <NextImage src={preview} alt="" width={56} height={56} unoptimized className="h-full w-full object-contain p-1" />
           ) : previewKind === "svg" ? (
             <span className="block h-full w-full" dangerouslySetInnerHTML={{ __html: preview }} />
           ) : (

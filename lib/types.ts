@@ -1044,6 +1044,8 @@ export type User = {
   /** single-use magic-link login token (hashed) */
   loginTokenHash?: string;
   loginTokenExpiresAt?: string;
+  /** optional public token for sharing the saved AI shortlist (/list/<token>) */
+  listShareToken?: string | null;
 };
 
 export type RateEvent = { ip: string; at: string };

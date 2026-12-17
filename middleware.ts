@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   actionOriginAllowed,
+  isInternalHost,
   isServerActionRequest,
   originHost,
   publicHostFor,
@@ -33,6 +34,14 @@ export function middleware(request: NextRequest) {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
     }
+  }
+
+  // Local development: same-origin requests on localhost/127.0.0.1 must keep
+  // their host. Rewriting them to the production domain makes Next reject every
+  // Server Action as a cross-origin request.
+  const forwarded = originHost(forwardedHost);
+  if (forwarded && isInternalHost(forwarded) && originHost(origin) === forwarded) {
+    return NextResponse.next();
   }
 
   const publicHost = publicHostFor(origin, forwardedHost);

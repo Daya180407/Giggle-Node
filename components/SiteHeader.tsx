@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NextImage from "next/image";
 import { getCurrentUser } from "@/lib/auth";
 import { readDb } from "@/lib/store";
 import { activeLogo } from "@/lib/analytics";
@@ -22,11 +23,12 @@ export default async function SiteHeader() {
       <div className="mx-auto flex h-16 max-w-[96rem] items-center gap-1.5 px-3 sm:gap-3 sm:px-6">
         <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label={`${settings.siteName} home`}>
           {logo ? (
-            <img
+            <NextImage
               src={logo}
               alt={settings.siteName}
               width={42}
               height={42}
+              unoptimized
               className="h-[42px] w-[42px] shrink-0 rounded-[0.85rem] border border-line bg-white object-cover shadow-md shadow-indigo-500/20 max-[360px]:hidden"
             />
           ) : (

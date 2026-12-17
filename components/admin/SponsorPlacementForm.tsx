@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { addSponsorPlacementAction } from "@/app/actions";
 import { formatConvertedMoney } from "@/lib/currency";
-import { appListLabel, money, SPONSOR_SLOTS, sponsorSlotsFor } from "@/lib/sponsors";
+import { appListLabel, money, sponsorSlotsFor } from "@/lib/sponsors";
 import type { SponsorSlotKey } from "@/lib/types";
 
 /**

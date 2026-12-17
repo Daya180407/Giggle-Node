@@ -100,7 +100,6 @@ export default function CommunityComposer({
     // Clear the composer after the server action confirms the post.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAttachment(null);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocalError(null);
     formRef.current?.reset();
     router.refresh();

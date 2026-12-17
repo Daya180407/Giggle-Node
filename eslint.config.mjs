@@ -24,6 +24,10 @@ export default defineConfig([
     ".test-build/**",
     ".test-ads/**",
     ".test-d1/**",
+    ".test-auth/**",
+    "test-results/**",
+    "playwright-report/**",
+    ".playwright/**",
     "next-env.d.ts",
   ]),
 ]);

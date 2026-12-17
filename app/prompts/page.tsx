@@ -6,7 +6,8 @@ import PromptSubmitForm from "@/components/PromptSubmitForm";
 import { AiLogo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { isVerifiedPrompt, timeAgo } from "@/lib/rank";
-import { readDb, refreshDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { requestDb } from "@/lib/request-db";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ const REPORT_REASONS = [
 export default async function PromptsLibraryPage({ searchParams }: Props) {
   const { q = "", ai: aiSlug = "all", verified = "", tab: tabRaw = "all", page = "1", reported } = await searchParams;
   const tab = tabRaw === "team" || tabRaw === "user" ? tabRaw : "all";
-  await refreshDb(0);
+  await requestDb();
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
 
   const publicAis = db.ai.filter((a) => !a.hidden);
