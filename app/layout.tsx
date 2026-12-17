@@ -9,12 +9,12 @@ import TrafficBeacon from "@/components/TrafficBeacon";
 import { accentVars } from "@/lib/analytics";
 import { cleanSiteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
-import { readDb } from "@/lib/store";
+import { refreshDb } from "@/lib/store";
 import type { SiteSettings } from "@/lib/types";
 
 /** Brand, search-engine and social defaults, all editable from Admin → SEO & Analytics. */
 export async function generateMetadata(): Promise<Metadata> {
-  const db = readDb();
+  const db = await refreshDb(0);
   const settings = getSiteSettings(db);
   const seo = settings.seo;
   const siteName = settings.siteName || "GiggleNode";
@@ -120,8 +120,11 @@ function structuredData(settings: SiteSettings) {
   };
 }
 
-export default function RootLayout({ children }: { children: ReactNode }) {
-  const settings = getSiteSettings(readDb());
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Pull the latest snapshot before pages render, so admin changes and public
+  // submissions are visible on every warm serverless instance immediately.
+  const db = await refreshDb(0);
+  const settings = getSiteSettings(db);
 
   return (
     <html

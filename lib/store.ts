@@ -53,6 +53,7 @@ const g = globalThis as typeof globalThis & {
   __gigglenodeFlush?: Promise<void> | null;
   __gigglenodeBootError?: string | null;
   __gigglenodeSyncedAt?: number;
+  __gigglenodeRefresh?: Promise<DB> | null;
   __gigglenodeMtime?: number;
   __gigglenodeSupabaseFailed?: boolean;
 };
@@ -129,6 +130,23 @@ async function supabaseRead(): Promise<RemoteRead> {
     return { ok: true, found: true, db: row.doc, token: String(row.version ?? 0) };
   } catch {
     return { ok: false, found: false, db: null, token: null };
+  }
+}
+
+async function supabaseVersion(): Promise<{ ok: boolean; token: string | null }> {
+  const config = supabaseConfig();
+  if (!config) return { ok: false, token: null };
+  try {
+    const response = await fetch(
+      `${config.url}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW}&select=version`,
+      { headers: supabaseHeaders(config), cache: "no-store" },
+    );
+    if (!response.ok) return { ok: false, token: null };
+    const rows = (await response.json()) as { version?: number }[];
+    if (!rows[0]) return { ok: false, token: null };
+    return { ok: true, token: String(rows[0].version ?? 0) };
+  } catch {
+    return { ok: false, token: null };
   }
 }
 
@@ -507,15 +525,33 @@ export async function refreshDb(maxAgeMs?: number): Promise<DB> {
       g.__gigglenodeSyncedAt = Date.now();
       return g.__gigglenodeDb;
     }
+    if (g.__gigglenodeRefresh) return g.__gigglenodeRefresh;
 
-    const remote = await readRemote();
-    if (remote.found && remote.db) {
-      Object.assign(g.__gigglenodeDb, remote.db);
-      if (g.__gigglenodeRuntime === "supabase") g.__gigglenodeVersion = remote.token;
-      else g.__gigglenodeEtag = remote.token;
+    const task = (async () => {
+      // Supabase: check the tiny version column first, so unchanged documents
+      // cost one small request instead of re-downloading the whole snapshot.
+      if (g.__gigglenodeRuntime === "supabase") {
+        const check = await supabaseVersion();
+        if (check.ok && g.__gigglenodeVersion && check.token === g.__gigglenodeVersion) {
+          g.__gigglenodeSyncedAt = Date.now();
+          return g.__gigglenodeDb!;
+        }
+      }
+      const remote = await readRemote();
+      if (remote.found && remote.db) {
+        Object.assign(g.__gigglenodeDb!, remote.db);
+        if (g.__gigglenodeRuntime === "supabase") g.__gigglenodeVersion = remote.token;
+        else g.__gigglenodeEtag = remote.token;
+      }
+      g.__gigglenodeSyncedAt = Date.now();
+      return g.__gigglenodeDb!;
+    })();
+    g.__gigglenodeRefresh = task;
+    try {
+      return await task;
+    } finally {
+      if (g.__gigglenodeRefresh === task) g.__gigglenodeRefresh = null;
     }
-    g.__gigglenodeSyncedAt = Date.now();
-    return g.__gigglenodeDb;
   }
   return g.__gigglenodeDb ?? buildSeed();
 }
