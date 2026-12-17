@@ -20,9 +20,15 @@ function convertLegacyInrText(db: DB): boolean {
   let changed = false;
   const rate = inrPerUsd(db.settings?.appearance?.usdRate);
   const convert = (text: string) =>
-    text.replace(/₹([\d,]+(?:\.\d+)?)/g, (_, raw: string) =>
-      displayMoney(Number(raw.replace(/,/g, "")), "USD", rate),
-    );
+    text
+      .replace(/₹([\d,]+(?:\.\d+)?)/g, (_, raw: string) =>
+        displayMoney(Number(raw.replace(/,/g, "")), "USD", rate),
+      )
+      // Older audit lines were cut at 240 chars, sometimes leaving a lone symbol
+      // or an incomplete last amount like "· After #50: ₹".
+      .replace(/\s*·\s*[^·]*:\s*₹\s*$/, "")
+      .replace(/\s*[:·]\s*₹\s*$/, "")
+      .replace(/₹/g, "$");
   for (const prompt of db.prompts ?? []) {
     if (typeof prompt.promptText === "string" && prompt.promptText.includes("₹")) {
       prompt.promptText = convert(prompt.promptText);
