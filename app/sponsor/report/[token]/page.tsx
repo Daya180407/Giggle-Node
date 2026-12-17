@@ -9,10 +9,14 @@ import {
   chatAdEnded,
   chatAdProgress,
   chatAdStatus,
+  chatAdTerms,
   chatAdViewsLeft,
+  normalizeDevice,
   placementAnalytics,
+  walletBalance,
 } from "@/lib/ads";
-import { inrPerUsd } from "@/lib/currency";
+import { displayCurrency, inrPerUsd } from "@/lib/currency";
+import { requestCountry } from "@/lib/payment-flow";
 import { getSiteSettings } from "@/lib/settings";
 import { money, placementListLabel, sponsorManagePath } from "@/lib/sponsors";
 import { readDb } from "@/lib/store";
@@ -24,7 +28,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-type Props = { params: Promise<{ token: string }> };
+type Props = {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ currency?: string }>;
+};
 
 /**
  * Advertiser-facing performance report. The link carries an unguessable token
@@ -32,11 +39,14 @@ type Props = { params: Promise<{ token: string }> };
  * be read from the same page. Chat campaigns are view-budgeted; list placements
  * are day-priced, but both reports show the same views / clicks / CTR.
  */
-export default async function SponsorReportPage({ params }: Props) {
+export default async function SponsorReportPage({ params, searchParams }: Props) {
   const { token } = await params;
+  const { currency: wantedCurrency } = await searchParams;
   const db = readDb();
   const settings = getSiteSettings(db);
-  const currency = settings.appearance.currency;
+  const country = await requestCountry();
+  const currency = displayCurrency(country, wantedCurrency);
+  const otherCurrency = currency === "INR" ? "USD" : "INR";
   const rate = inrPerUsd(settings.appearance);
 
   const chatAd = (db.chatAds ?? []).find((row) => row.reportToken === token);
@@ -59,6 +69,8 @@ export default async function SponsorReportPage({ params }: Props) {
   const status = chatAd ? chatAdStatus(chatAd) : (placementInfo?.status ?? "Paused");
   const booked = chatAd ? chatAdBookedValue(chatAd) : placement?.amount ?? 0;
   const delivered = chatAd ? chatAdDeliveredValue(chatAd) : 0;
+  const terms = chatAd ? chatAdTerms(chatAd) : null;
+  const wallet = chatAd ? walletBalance(db, chatAd.advertiserEmail) : 0;
   const title = chatAd?.name ?? placement?.targetName ?? "Sponsored campaign";
   const targetName = chatAd?.targetName ?? placement?.targetName ?? "";
   const listLabel = placement ? placementListLabel(placement) : "Community chat · all rooms";
@@ -72,7 +84,12 @@ export default async function SponsorReportPage({ params }: Props) {
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="eyebrow">{settings.siteName} · advertiser report</p>
+          <p className="eyebrow">
+            {settings.siteName} · advertiser report ·{" "}
+            <Link href={`/sponsor/report/${token}?currency=${otherCurrency}`} className="font-semibold text-brand hover:underline">
+              show in {otherCurrency}
+            </Link>
+          </p>
           <h1 className="display mt-1 text-2xl text-ink sm:text-3xl">{title}</h1>
           <p className="mt-1 text-sm text-muted">
             {targetName} · {listLabel}
@@ -115,9 +132,9 @@ export default async function SponsorReportPage({ params }: Props) {
       {chatAd ? (
         <section className="card mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">View budget</h2>
+            <h2 className="text-sm font-bold">Campaign budget</h2>
             <span className="text-xs text-muted">
-              {views.toLocaleString("en-IN")} of {chatAd.viewsPurchased.toLocaleString("en-IN")} views
+              {views.toLocaleString("en-IN")} views · {clicks.toLocaleString("en-IN")} clicks
             </span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
@@ -127,23 +144,57 @@ export default async function SponsorReportPage({ params }: Props) {
             />
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            This card stops automatically when the bought views are delivered{chatAdEnded(chatAd.until) ? " or its day cap passes" : ""}.
-            {progress >= 100
-              ? " The full budget has now been delivered."
-              : ` ${remaining.toLocaleString("en-IN")} views remain at the current CPM.`}
+            This card is prepaid from the Ad Credits wallet. Views and clicks spend from the budget at the rates locked
+            at booking{chatAdEnded(chatAd.until) ? "; the day cap also ends it" : ""}. It stops automatically when the budget
+            cannot pay for another view.
+            {status === "Expired"
+              ? " The budget has run out. Add funds or restart from the manage link; a restart is a new booking at the new rates."
+              : ` About ${remaining.toLocaleString("en-IN")} views remain at the locked rate.`}
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
-              <p className="text-[10px] uppercase tracking-wide text-muted">CPM</p>
-              <p className="text-sm font-bold">{money(chatAd.cpm, currency, rate)}</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted">Locked view rate</p>
+              <p className="text-sm font-bold">{money(terms?.viewRate ?? 0, currency, rate)} / 1000 views</p>
             </div>
             <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
-              <p className="text-[10px] uppercase tracking-wide text-muted">Booked value</p>
-              <p className="text-sm font-bold">{money(booked, currency, rate)}</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted">Locked click rate</p>
+              <p className="text-sm font-bold">{money(terms?.clickRate ?? 0, currency, rate)} / click</p>
             </div>
             <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
-              <p className="text-[10px] uppercase tracking-wide text-muted">Delivered value</p>
-              <p className="text-sm font-bold">{money(delivered, currency, rate)}</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted">Device</p>
+              <p className="text-sm font-bold">
+                {normalizeDevice(chatAd.device) === "all" ? "Mobile + Desktop" : normalizeDevice(chatAd.device) === "mobile" ? "Mobile only" : "Desktop only"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Budget</p>
+              <p className="text-sm font-bold">{money(terms?.budget ?? booked, currency, rate)}</p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Spent (delivered value)</p>
+              <p className="text-sm font-bold">{money(terms?.spent ?? delivered, currency, rate)}</p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Budget left · Wallet</p>
+              <p className="text-sm font-bold">
+                {money(Math.max(0, terms?.remaining ?? 0), currency, rate)} · {money(wallet, currency, rate)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Views (Mobile / Desktop)</p>
+              <p className="text-sm font-bold">
+                {(chatAd.viewsMobile ?? 0).toLocaleString("en-IN")} / {(chatAd.viewsDesktop ?? 0).toLocaleString("en-IN")}
+              </p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Clicks (Mobile / Desktop)</p>
+              <p className="text-sm font-bold">
+                {(chatAd.clicksMobile ?? 0).toLocaleString("en-IN")} / {(chatAd.clicksDesktop ?? 0).toLocaleString("en-IN")}
+              </p>
+            </div>
+            <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted">Daily cap</p>
+              <p className="text-sm font-bold">{chatAd.dailyCap ? money(chatAd.dailyCap, currency, rate) : "Off"}</p>
             </div>
           </div>
         </section>
@@ -221,13 +272,16 @@ export default async function SponsorReportPage({ params }: Props) {
           </div>
           <div className="flex justify-between gap-2 border-b border-line py-1.5">
             <dt className="text-muted">Price model</dt>
-            <dd className="font-semibold text-ink">{chatAd ? "Per 1000 views (CPM)" : "Per day booking"}</dd>
+            <dd className="font-semibold text-ink">
+              {chatAd ? "Prepaid budget · per 1000 views + per click" : "Per day booking"}
+            </dd>
           </div>
         </dl>
         <p className="mt-3 text-[11px] leading-relaxed text-muted">
-          A view is counted once when the sponsored card is at least a third visible on screen. A click is counted when
-          the sponsored button or row is opened. Refreshing a page does not create extra clicks, and a finished campaign
-          stops collecting views.
+          A view is counted once per ad per page load when the sponsored card is visible on screen (paused while the tab
+          is hidden or the card is hovered). A click is counted once per visitor per ad per day, and a click on your own
+          ad is ignored. A screen that does not match the chosen device sees the house ad instead. Expired campaigns
+          stop collecting views and clicks.
         </p>
       </section>
 

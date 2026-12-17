@@ -10,6 +10,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getCategories } from "@/lib/categories";
 import type { CategorySlug } from "@/lib/types";
 import { buildView, publishedPosts, rankedAis, risingAis } from "@/lib/rank";
+import { absoluteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { placementsFor } from "@/lib/sponsors";
 import { readDb } from "@/lib/store";
@@ -20,12 +21,21 @@ type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const cat = getCategories(readDb()).find((c) => c.slug === slug);
+  const db = readDb();
+  const cat = getCategories(db).find((c) => c.slug === slug);
   const title = cat ? `Best ${cat.name} AI Tools (2026) — Real User Ratings` : "All AI Tools Ranked";
   const description = cat
     ? `${cat.blurb} Compare the best ${cat.name.toLowerCase()} AI tools by real user ratings, pricing and model-level detail.`
     : "Every AI tool on GiggleNode, ranked by a transparent weighted score built from real user ratings.";
-  return { title, description, alternates: { canonical: `/category/${slug}` } };
+  const settings = getSiteSettings(db);
+  const image = shareImageUrl(db, settings.seo);
+  return {
+    title,
+    description,
+    alternates: { canonical: `/category/${slug}` },
+    openGraph: { title, description, url: absoluteUrl(db, `/category/${slug}`), siteName: settings.siteName, images: [image] },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
+  };
 }
 
 export default async function CategoryPage({ params }: Props) {
@@ -133,7 +143,7 @@ export default async function CategoryPage({ params }: Props) {
             </div>
             <span className="chip chip-brand">Weighted + recency</span>
           </div>
-          <RankingTable stats={stats} sponsors={sponsors} />
+          <RankingTable stats={stats} sponsors={sponsors} rotationSeconds={settings.adRotationSeconds} />
         </section>
 
         <aside className="min-w-0 space-y-4">

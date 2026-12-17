@@ -102,6 +102,9 @@ export type SubscriptionPlan = {
 
 export type SponsorTargetType = "ai" | "app";
 
+/** Which screens an ad may show on. Missing on old rows means "all" (both). */
+export type AdDevice = "all" | "mobile" | "desktop";
+
 /**
  * Where a paid placement is inserted inside a public list. `top3` is the extra
  * card inside a category's champions podium (after #1); the list slots are the
@@ -162,14 +165,23 @@ export type SponsorPlacement = {
   clicks?: number;
   /** public token for the advertiser's own performance report */
   reportToken?: string;
+  /** Mobile / Desktop / both (Dono). Missing rows are treated as "all". */
+  device?: AdDevice;
+  /** the price at the moment the booking was made; later price changes never touch it */
+  priceLocked?: number;
+  /** device split of the counters, shown in the advertiser report */
+  viewsMobile?: number;
+  viewsDesktop?: number;
+  clicksMobile?: number;
+  clicksDesktop?: number;
   /** legacy marker from the removed demo seed; purged on boot */
   demo?: boolean;
 };
 
 /**
- * A sponsored card inside the community chat, sold per thousand views (CPM).
- * The campaign stops by itself once `viewsServed` reaches `viewsPurchased`, or
- * after `until` when the admin also set a calendar cap.
+ * A sponsored card inside the community chat, sold by prepaid wallet budget.
+ * Each view and each click has its own locked rate; the card stops when the
+ * wallet or the campaign budget runs out.
  */
 export type ChatAd = {
   id: string;
@@ -211,8 +223,55 @@ export type ChatAd = {
   requestId?: string;
   /** advertiser company copied from the request for reports */
   company?: string;
+  /** locked rate per 1000 views (rupees), set at booking time */
+  viewRate?: number;
+  /** locked rate per click (rupees), set at booking time */
+  clickRate?: number;
+  /** prepaid budget for this campaign (rupees); spending stops at this cap */
+  budget?: number;
+  /** money already spent on views and clicks (rupees) */
+  spent?: number;
+  /** optional per-day spend cap (rupees); 0 or missing = no cap */
+  dailyCap?: number;
+  /** spend per day, keyed YYYY-MM-DD */
+  spentByDay?: Record<string, number>;
+  /** Mobile / Desktop / both (Dono). Missing rows are treated as "all". */
+  device?: AdDevice;
+  /** set when the wallet or budget runs out; a restart is a new booking at the new rate */
+  expiredAt?: string | null;
+  /** set once the 20% low-balance alert was sent for this campaign */
+  lowBalanceNotifiedAt?: string | null;
+  /** device split of the counters, shown in the advertiser report */
+  viewsMobile?: number;
+  viewsDesktop?: number;
+  clicksMobile?: number;
+  clicksDesktop?: number;
   /** legacy marker from the removed demo seed; purged on boot */
   demo?: boolean;
+};
+
+/** Prepaid virtual wallet (Ad Credits) for one advertiser email. Never real money. */
+export type AdWallet = {
+  id: string;
+  email: string;
+  name: string;
+  /** available Ad Credits in rupees (virtual) */
+  balance: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Every wallet credit and spend, newest first, for the advertiser and admin ledger. */
+export type AdWalletEntry = {
+  id: string;
+  email: string;
+  /** positive = credit, negative = spend */
+  amount: number;
+  type: "credit" | "spend" | "refund" | "adjustment";
+  note: string;
+  adId?: string;
+  paymentId?: string;
+  at: string;
 };
 
 /** A member's report on a community message, reviewed by an admin. */
@@ -294,9 +353,18 @@ export type SponsorRequest = {
   body?: string;
   ctaLabel?: string;
   url?: string;
-  /** chat campaign: views bought and the server-set CPM in rupees */
+  /** chat campaign: views bought and the server-set CPM in rupees (legacy display) */
   viewsPurchased?: number;
   cpm?: number;
+  /** chat campaign: prepaid budget (rupees) and the locked rates at booking time */
+  budget?: number;
+  viewRate?: number;
+  clickRate?: number;
+  dailyCap?: number;
+  /** when this request adds funds to an existing chat campaign */
+  topUpAdId?: string;
+  /** Mobile / Desktop / both (Dono) */
+  device?: AdDevice;
   /** first day the booking should render (YYYY-MM-DD) */
   startsAt?: string | null;
   /** list placement length; chat campaigns use `until` as an optional day cap */
@@ -980,7 +1048,15 @@ export type RateEvent = { ip: string; at: string };
 export type AuthEvent = {
   ip: string;
   at: string;
-  kind: "login" | "reset" | "signup" | "verify" | "owner-login" | "owner-claim";
+  kind:
+    | "login"
+    | "password-failed"
+    | "magic"
+    | "reset"
+    | "signup"
+    | "verify"
+    | "owner-login"
+    | "owner-claim";
   /** login name or email the attempt was aimed at, for per-account throttling */
   who?: string;
 };
@@ -1034,6 +1110,7 @@ export type EmailMessage = {
     | "reset"
     | "payment-slip"
     | "ad-cancelled"
+    | "budget-alert"
     | "test";
   createdAt: string;
   status: "queued" | "sent" | "failed";
@@ -1250,6 +1327,33 @@ export type ChangelogEntry = {
   published: boolean;
 };
 
+export type SeoSettings = {
+  /** canonical https origin without a trailing slash, used by every canonical and share link */
+  siteUrl: string;
+  /** browser title for the homepage and the fallback for every page */
+  defaultTitle: string;
+  /** site-wide meta description shown when a page does not write its own */
+  defaultDescription: string;
+  keywords: string[];
+  /** social share image: a site path or an https URL */
+  ogImage: string;
+  twitterHandle: string;
+  /** master switch: off asks every crawler not to index the site */
+  indexable: boolean;
+  /** Google Search Console HTML-tag token */
+  googleVerification: string;
+  /** Bing Webmaster msvalidate.01 token */
+  bingVerification: string;
+  /** Google Tag Manager container, GTM-XXXXXXX */
+  gtmId: string;
+  /** GA4 measurement id, loaded directly only when no GTM container is set */
+  ga4Id: string;
+  /** Meta (Facebook/Instagram) Pixel id */
+  metaPixelId: string;
+  /** Microsoft Clarity project id for heatmaps and recordings */
+  clarityId: string;
+};
+
 export type SiteSettings = {
   announcementEnabled: boolean;
   announcementText: string;
@@ -1292,10 +1396,25 @@ export type SiteSettings = {
   gamification: GamificationSettings;
   security: SecuritySettings;
   appearance: AppearanceSettings;
+  /** search-engine, social-preview and analytics-tag controls */
+  seo: SeoSettings;
   /** Razorpay / manual payment controls */
   payments: PaymentSettings;
   /** master switch for every paid placement and sponsored chat card */
   sponsorsEnabled: boolean;
+  /**
+   * true = /sponsor accepts new self-serve list placements. Off closes the
+   * booking form only: live placements keep serving.
+   */
+  slotBookingOpen: boolean;
+  /** true = /sponsor accepts new chat campaigns. Independent of slotBookingOpen. */
+  chatAdsBookingOpen: boolean;
+  /** how many bookings may share one slot at the same time (1–3, default 3) */
+  adSeatsPerSlot: number;
+  /** seconds each ad stays before the next one swaps in (1–30, default 5) */
+  adRotationSeconds: number;
+  /** count one click per visitor per ad per day, and skip clicks on your own ad */
+  adClickGuard: boolean;
   socials: SocialLink[];
   menu: MenuItem[];
   changelogEnabled: boolean;
@@ -1395,6 +1514,18 @@ export type DB = {
   chatAds?: ChatAd[];
   /** default CPM (price per 1000 chat impressions) used by the admin form */
   chatAdCpm?: number;
+  /** chat ads: price per click (rupees) */
+  chatAdClickRate?: number;
+  /** chat ads: smallest budget a campaign may start with (rupees) */
+  chatAdMinBudget?: number;
+  /** chat ads: optional per-day spend cap (rupees); 0 = off */
+  chatAdDailyCap?: number;
+  /** prepaid Ad Credits wallets, keyed by advertiser email */
+  adWallets?: AdWallet[];
+  /** wallet credit / spend ledger */
+  adWalletLedger?: AdWalletEntry[];
+  /** click guard dedupe: `${kind}:${id}:${visitor}:${day}` -> day */
+  adClickLog?: Record<string, string>;
   /** blind arena picks, the basis of the community win-rate table */
   arenaVotes?: ArenaVote[];
   /** anonymous yes/no "was this helpful?" signals, not part of the ranking */

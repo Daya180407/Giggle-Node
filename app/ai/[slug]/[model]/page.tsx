@@ -19,6 +19,7 @@ import { canAccess, resolveRoles } from "@/lib/roles";
 import { formatPlanPrice } from "@/lib/plans";
 import { reportRatingAction } from "@/app/actions";
 import { buildView, formatDate, modelReviews, timeAgo } from "@/lib/rank";
+import { cleanSiteUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
@@ -44,6 +45,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         ? `${model.name} (${ai.name}) — ${stat.score.toFixed(1)}/5 rating, ${stat.votes} user votes. Best for ${model.bestFor}.`
         : `${model.name} (${ai.name}) — not rated yet. Best for ${model.bestFor}.`,
     alternates: { canonical: `/ai/${ai.slug}/${model.slug}` },
+    openGraph: {
+      type: "website",
+      title: `${model.name} — ${ai.name}`,
+      description: `${model.name} rating, reviews and pricing on GiggleNode.`,
+      url: `${cleanSiteUrl(getSiteSettings(db).seo.siteUrl)}/ai/${ai.slug}/${model.slug}`,
+    },
   };
 }
 
@@ -70,6 +77,7 @@ export default async function ModelPage({ params, searchParams }: Props) {
     .map((m) => view.modelStats.get(m.id))
     .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
+  const site = cleanSiteUrl(settings.seo.siteUrl);
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -87,9 +95,20 @@ export default async function ModelPage({ params, searchParams }: Props) {
       : {}),
   };
 
+  const breadcrumbLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: site },
+      { "@type": "ListItem", position: 2, name: ai.name, item: `${site}/ai/${ai.slug}` },
+      { "@type": "ListItem", position: 3, name: model.name, item: `${site}/ai/${ai.slug}/${model.slug}` },
+    ],
+  };
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
 
       <nav className="text-xs text-muted" aria-label="Breadcrumb">
         <Link href="/" className="hover:text-brand">

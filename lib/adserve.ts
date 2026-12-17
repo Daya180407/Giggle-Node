@@ -114,7 +114,21 @@ export type AdInventory = {
   logo?: string;
   color?: string;
   slug?: string;
+  /** mobile / desktop / both; the surface shows the ad only on a matching screen */
+  device?: "all" | "mobile" | "desktop";
 };
+
+/** Keeps only the ads that match the screen the visitor is on. */
+export function filterByDevice(
+  pool: AdInventory[],
+  screen: "mobile" | "desktop" | null | undefined,
+): AdInventory[] {
+  if (!screen) return pool;
+  return pool.filter((item) => {
+    const wanted = item.device ?? "all";
+    return wanted === "all" || wanted === screen;
+  });
+}
 
 export type AdEligibilityReason =
   | "eligible"

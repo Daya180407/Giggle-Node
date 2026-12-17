@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import SponsorRequestForm from "@/components/SponsorRequestForm";
 import { getCategories } from "@/lib/categories";
-import { chatAdCpm } from "@/lib/ads";
-import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { chatAdRates } from "@/lib/ads";
+import { displayCurrency, exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { requestCountry } from "@/lib/payment-flow";
 import { onlinePaymentsEnabled } from "@/lib/payments";
 import { getSiteSettings } from "@/lib/settings";
 import {
@@ -25,15 +26,27 @@ export const metadata: Metadata = {
   alternates: { canonical: "/sponsor" },
 };
 
-export default async function SponsorPage() {
+export default async function SponsorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ currency?: string }>;
+}) {
+  const { currency: wantedCurrency } = await searchParams;
   const db = readDb();
   const settings = getSiteSettings(db);
   const online = onlinePaymentsEnabled(settings.payments);
-  const currency = settings.appearance.currency;
+  const bookingsOpen = settings.slotBookingOpen;
+  const chatBookingOpen = settings.chatAdsBookingOpen;
+  // Indian visitors see rupee prices; the rest of the world sees dollars.
+  const country = await requestCountry();
+  const currency = displayCurrency(country, wantedCurrency);
   const rate = inrPerUsd(settings.appearance);
   const prices = sponsorPrices(db);
   const availability = sponsorSlotAvailabilityMap(db);
-  const cpm = chatAdCpm(db);
+  const chatRates = chatAdRates(db);
+  const cpm = chatRates.viewRate;
+  const otherCurrency = currency === "INR" ? "USD" : "INR";
+  const toggleHref = (next: string) => `/sponsor?currency=${next}#request`;
   const categories = getCategories(db);
   // Every category has its own top-3 price (fallback: the shared top-3 price).
   const categoryPrices = Object.fromEntries(categories.map((category) => [category.slug, sponsorCategoryPrice(db, category.slug)]));
@@ -66,8 +79,34 @@ export default async function SponsorPage() {
           <span className="chip bg-slate-100 text-slate-600">
             {online ? "Secure UPI / card checkout" : "Manual invoice · UPI / bank"}
           </span>
+          {!bookingsOpen ? (
+            <span className="chip bg-amber-50 text-amber-800">List bookings paused</span>
+          ) : null}
+          {!chatBookingOpen ? (
+            <span className="chip bg-amber-50 text-amber-800">Chat bookings paused</span>
+          ) : null}
+          <Link href={toggleHref(otherCurrency)} className="chip bg-slate-100 text-slate-600 hover:text-brand">
+            Show prices in {otherCurrency === "INR" ? "₹ INR" : "$ USD"} ↺
+          </Link>
         </div>
       </header>
+
+      {!bookingsOpen || !chatBookingOpen ? (
+        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] leading-relaxed text-amber-900">
+          {!bookingsOpen ? (
+            <p>
+              <strong>List placements are paused for now.</strong> Cards that are already booked keep running until their
+              last day at their locked price.
+            </p>
+          ) : null}
+          {!chatBookingOpen ? (
+            <p>
+              <strong>New chat campaigns are paused for now.</strong> Running chat campaigns keep going at their locked
+              view and click rates.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -76,7 +115,8 @@ export default async function SponsorPage() {
             <h2 className="display mt-1 text-xl text-ink sm:text-2xl">Where you can appear</h2>
           </div>
           <span className="text-[11px] text-muted">
-            30 days · shown in USD at {exchangeRateLabel(rate)}
+            {bookingsOpen ? "30 days" : "List prices shown for when bookings reopen"} · shown in {currency === "INR" ? "INR" : "USD"} at{" "}
+            {exchangeRateLabel(rate)}
           </span>
         </div>
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -130,8 +170,10 @@ export default async function SponsorPage() {
         {[
           {
             step: "01",
-            title: "Pick the tool and position",
-            body: "Booked positions show their end date and cannot be bought twice. Free positions can be booked for today or a future start date.",
+            title: bookingsOpen ? "Pick the tool and position" : "Pick the tool and the campaign",
+            body: bookingsOpen
+              ? "Booked positions show their end date and cannot be bought twice. Free positions can be booked for today or a future start date."
+              : "List positions are paused for now, so the form sells chat campaigns by views. The price list stays up for when bookings reopen.",
           },
           {
             step: "02",
@@ -165,8 +207,13 @@ export default async function SponsorPage() {
             currency={currency}
             rate={rate}
             chatCpm={cpm}
+            chatClickRate={chatRates.clickRate}
+            chatMinBudget={chatRates.minBudget}
+            chatDailyCap={chatRates.dailyCap}
+            chatBookingOpen={chatBookingOpen}
             availability={availability}
             online={online}
+            bookingsOpen={bookingsOpen}
           />
         </div>
 
@@ -179,7 +226,10 @@ export default async function SponsorPage() {
               <li>• Paid placement never changes a rating, a score or the ranking formula.</li>
               <li>• AI tools can only appear in AI lists; apps and software only in app lists.</li>
               <li>• Sponsored rows skip filtered or searched views, so visitors never see an unrelated paid card.</li>
-              <li>• One advertiser per position at a time. A booked slot shows its end date, so the live site never hides an existing customer.</li>
+              <li>• Up to 3 bookings share one position. Each ad stays for a few seconds, then the next swaps in (no sliding). A full position says so.</li>
+              <li>• Prices are locked at booking: a later price or rate change applies only to new bookings.</li>
+              <li>• Chat campaigns use a prepaid Ad Credits wallet with a separate per-view and per-click rate. A running campaign keeps its locked rates; after the budget runs out the card expires, and a restart is a new booking at the new rates.</li>
+              <li>• Mobile, Desktop or both (Dono): a screen that does not match sees the house ad instead.</li>
               <li>• Online payment books automatically; a manual transfer needs one admin approval after the money arrives.</li>
             </ul>
           </section>

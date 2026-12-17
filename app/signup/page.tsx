@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Sign up",
   description: "Create a GiggleNode account — rate AI tools, save your shortlist and track your ratings.",
+  alternates: { canonical: "/signup" },
+  robots: { index: false, follow: true },
 };
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {

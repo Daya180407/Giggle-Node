@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { toggleBookmarkAction, toggleFollowAction, togglePriceAlertAction } from "@/app/actions";
 import AdSurface from "@/components/AdSurface";
-import { serveAd } from "@/lib/adfill";
+import { serveAds } from "@/lib/adfill";
 import { ClaimListingForm, ReviewReplyForm } from "@/components/CommunityForms";
 import ContributePanel from "@/components/ContributePanel";
 import EmbedBadge from "@/components/EmbedBadge";
@@ -38,6 +38,7 @@ import { reportRatingAction } from "@/app/actions";
 import { aiReviews, buildView, isVerifiedPrompt, publishedPosts, promptsFor, timeAgo } from "@/lib/rank";
 import { criterionAverages } from "@/lib/criteria";
 import ReviewDetail from "@/components/ReviewDetail";
+import { cleanSiteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
@@ -55,14 +56,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!ai || ai.hidden) return { title: "AI not found" };
   const view = buildView(db);
   const stat = view.aiStats.get(ai.id)!;
+  const settings = getSiteSettings(db);
+  const site = cleanSiteUrl(settings.seo.siteUrl);
+  const image = shareImageUrl(db, settings.seo);
+  const description =
+    stat.votes > 0
+      ? `${ai.name} — rated ${stat.score.toFixed(1)}/5 by ${stat.votes} users. Explore models, pricing, free alternatives, prompts and reviews.`
+      : `${ai.name} — models, pricing, free alternatives, prompts and reviews. No user ratings yet.`;
   return {
     title: `${ai.name} Review, Rating & Models (2026)`,
-    description:
-      stat.votes > 0
-        ? `${ai.name} — rated ${stat.score.toFixed(1)}/5 by ${stat.votes} users. Explore models, pricing, free alternatives, prompts and reviews.`
-        : `${ai.name} — models, pricing, free alternatives, prompts and reviews. No user ratings yet.`,
+    description,
     alternates: { canonical: `/ai/${ai.slug}` },
-    openGraph: { title: `${ai.name} — GiggleNode Rating`, description: ai.description.slice(0, 160) },
+    openGraph: {
+      type: "website",
+      title: `${ai.name} — ${settings.siteName} Rating`,
+      description,
+      url: `${site}/ai/${ai.slug}`,
+      siteName: settings.siteName,
+      images: [{ url: image, width: 1200, height: 630, alt: `${ai.name} rating on ${settings.siteName}` }],
+    },
+    twitter: { card: "summary_large_image", title: `${ai.name} — ${settings.siteName} Rating`, description, images: [image] },
   };
 }
 
@@ -73,7 +86,7 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
   // Only the site admin may open another member's profile.
   const viewerIsAdmin = user?.role === "admin";
   // Sidebar only carries list placements booked on the All AI list.
-  const sidebarAd = await serveAd(db, "ai-sidebar");
+  const sidebarAds = await serveAds(db, "ai-sidebar");
   const ai = db.ai.find((a) => a.slug === slug);
   // A hidden listing is removed from the public site: its detail page must 404 too.
   if (!ai || ai.hidden) notFound();
@@ -126,17 +139,18 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
       .filter((s) => !s.ai.hidden && s.ai.id !== ai.id)
       .sort((a, b) => b.score - a.score)[0]?.ai;
 
+  const site = cleanSiteUrl(settings.seo.siteUrl);
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     name: ai.name,
     applicationCategory: "AIApplication",
     operatingSystem: "Web",
-    url: `https://gigglenode.com/ai/${ai.slug}`,
+    url: `${site}/ai/${ai.slug}`,
     description: ai.description,
-    image: `https://gigglenode.com/logos/${ai.slug}.png`,
+    image: `${site}/logos/${ai.slug}.png`,
     sameAs: ai.website,
-    mainEntityOfPage: `https://gigglenode.com/ai/${ai.slug}`,
+    mainEntityOfPage: `${site}/ai/${ai.slug}`,
     offers: { "@type": "Offer", price: ai.priceType === "free" ? 0 : ai.planPrice, priceCurrency: "USD" },
     // Never claim a rating that no real visitor gave.
     ...(stat.votes > 0
@@ -155,9 +169,9 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: "https://gigglenode.com" },
-      { "@type": "ListItem", position: 2, name: `${categoryName(ai.category)} AI`, item: `https://gigglenode.com/category/${ai.category}` },
-      { "@type": "ListItem", position: 3, name: ai.name, item: `https://gigglenode.com/ai/${ai.slug}` },
+      { "@type": "ListItem", position: 1, name: "Home", item: site },
+      { "@type": "ListItem", position: 2, name: `${categoryName(ai.category)} AI`, item: `${site}/category/${ai.category}` },
+      { "@type": "ListItem", position: 3, name: ai.name, item: `${site}/ai/${ai.slug}` },
     ],
   };
 
@@ -984,12 +998,13 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
 
           <EmbedBadge slug={ai.slug} name={ai.name} />
 
-          {settings.adSurfaces.aiSidebar && (sidebarAd || settings.adHouseText) ? (
+          {settings.sponsorsEnabled && settings.adSurfaces.aiSidebar && (sidebarAds.length > 0 || settings.adHouseText) ? (
             <AdSurface
-              ad={sidebarAd}
+              ads={sidebarAds}
               houseText={settings.adHouseText}
               houseHref={settings.adHouseHref}
               variant="sidebar"
+              rotationSeconds={settings.adRotationSeconds}
             />
           ) : null}
 

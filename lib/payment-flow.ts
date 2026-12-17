@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { chatAdCpm } from "./ads";
+import { chatAdClickRate, chatAdCpm, chatAdTerms, chatAdWeight, creditWallet, isChatAdLive, normalizeDevice } from "./ads";
 import { getCategories } from "./categories";
 import { deliverEmails, mailerConfigured } from "./mailer";
 import { pushNotification, queueEmail } from "./notify";
@@ -8,7 +8,7 @@ import { inrFromUsd, inrPerUsd } from "./currency";
 import { countryFromHeaders, formatPaymentMoney, paymentSlipBody } from "./payments";
 import { getSiteSettings } from "./settings";
 import { flushPendingWrites, mutateDb, readDb } from "./store";
-import { bookingEndDate, money, placementListLabel, slotConflicts, firstFreeSlot, sponsorToday, slotMeta, sponsorManagePath } from "./sponsors";
+import { bookingEndDate, money, placementListLabel, slotSeatInfo, firstFreeSlot, sponsorToday, slotMeta, sponsorManagePath } from "./sponsors";
 import type { ChatAd, DB, Payment, PaymentProvider, SponsorPlacement, SponsorRequest } from "./types";
 
 /**
@@ -31,13 +31,17 @@ export function sponsorPaymentDescription(
   db: DB,
   request: Pick<
     SponsorRequest,
-    "company" | "targetName" | "slot" | "listKey" | "targetType" | "kind" | "viewsPurchased" | "cpm" | "startsAt" | "days"
+    "company" | "targetName" | "slot" | "listKey" | "targetType" | "kind" | "viewsPurchased" | "cpm" | "budget" | "viewRate" | "clickRate" | "topUpAdId" | "startsAt" | "days"
   >,
 ): string {
   if (request.kind === "chat") {
-    const views = Math.max(0, Math.round(request.viewsPurchased ?? 0));
-    const cpm = Math.max(0, Math.round(request.cpm ?? 0));
-    return `${request.company} — ${request.targetName} · chat campaign · ${views.toLocaleString("en-IN")} views at ₹${cpm.toLocaleString("en-IN")} CPM${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
+    const budget = Math.max(0, Math.round(request.budget ?? 0));
+    const viewRate = Math.max(0, Math.round(request.viewRate ?? request.cpm ?? 0));
+    const clickRate = Math.max(0, Math.round(request.clickRate ?? 0));
+    if (request.topUpAdId) {
+      return `${request.company} — ${request.targetName} · chat budget top-up · ₹${budget.toLocaleString("en-IN")}${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
+    }
+    return `${request.company} — ${request.targetName} · chat campaign · ₹${budget.toLocaleString("en-IN")} budget · ₹${viewRate.toLocaleString("en-IN")} per 1000 views + ₹${clickRate.toLocaleString("en-IN")} per click${request.startsAt ? ` · starts ${request.startsAt}` : ""}`;
   }
   const names = new Map(getCategories(db).map((category) => [category.slug, category.name]));
   const listLabel = placementListLabel(request, (slug) => names.get(slug) ?? slug);
@@ -129,14 +133,106 @@ export function bookRequestForPayment(
 
   if (request.kind === "chat") {
     if (!Array.isArray(db.chatAds)) db.chatAds = [];
-    const views = Math.max(100, Math.min(5_000_000, Math.round(request.viewsPurchased ?? 0)));
-    const cpm = Math.max(0, Math.round(request.cpm ?? chatAdCpm(db)));
+    const amount = Math.max(0, Math.round(amountInr));
     const creativeName = request.company || request.targetName;
     const fallbackUrl = /^https?:\/\//i.test(request.url ?? "")
       ? (request.url as string)
       : request.targetType === "ai"
         ? `/ai/${request.targetSlug}`
         : "/#apps";
+
+    const makeAd = (budget: number, viewRate: number, clickRate: number, idSeed: string): ChatAd => {
+      const id = `cad_${idSeed}`;
+      const row: ChatAd = {
+        id,
+        name: creativeName,
+        advertiserEmail: request.email,
+        targetType: request.targetType,
+        targetId: request.targetId,
+        targetName: request.targetName,
+        targetSlug: request.targetSlug,
+        headline: request.headline || `${request.targetName} on ${getSiteSettings(db).siteName}`,
+        body: request.body || "Sponsored recommendation from our partner.",
+        ctaLabel: request.ctaLabel || "Learn more",
+        url: fallbackUrl,
+        cpm: viewRate,
+        viewRate,
+        clickRate,
+        budget,
+        spent: 0,
+        dailyCap: Math.max(0, Math.round(request.dailyCap ?? 0)),
+        spentByDay: {},
+        viewsPurchased: viewRate > 0 ? Math.floor((budget / viewRate) * 1000) : 0,
+        viewsServed: 0,
+        clicks: 0,
+        until: request.until ?? null,
+        startsAt: request.startsAt ?? null,
+        weight: Math.min(10, Math.max(1, Math.round(request.weight ?? 1))),
+        device: normalizeDevice(request.device),
+        expiredAt: null,
+        active: true,
+        reportToken: `adrep_${idSeed}_${request.id.slice(-6)}`,
+        createdAt: new Date().toISOString(),
+        createdBy: adminNote ? "Self-serve · approved" : "Self-serve · online payment",
+        requestId: request.id,
+        company: request.company,
+      };
+      db.chatAds!.unshift(row);
+      return row;
+    };
+
+    // Top-up of an existing campaign: before expiry the old locked rates continue;
+    // after expiry it restarts as a new campaign at the current (new) rates.
+    if (request.topUpAdId) {
+      const target = db.chatAds.find((ad) => ad.id === request.topUpAdId);
+      if (target) {
+        creditWallet(db, request.email, request.company, amount, `Budget top-up · ${target.name}`, {
+          adId: target.id,
+          paymentId: payment.id,
+        });
+        const stillLive = isChatAdLive(target) && !target.expiredAt;
+        if (stillLive) {
+          target.budget = Math.round((Number(target.budget) || 0) + amount);
+          target.spentByDay = target.spentByDay ?? {};
+          target.active = true;
+          request.chatAdId = target.id;
+          return { chatAd: target };
+        }
+        // Expired: restart = new booking. The new rate applies, the new budget is the top-up.
+        const newRate = chatAdCpm(db);
+        const newClick = chatAdClickRate(db);
+        const fresh = makeAd(amount, newRate, newClick, `${payment.id.slice(-10)}r`);
+        Object.assign(fresh, {
+          name: target.name,
+          headline: target.headline,
+          body: target.body,
+          ctaLabel: target.ctaLabel,
+          url: target.url,
+          targetType: target.targetType,
+          targetId: target.targetId,
+          targetName: target.targetName,
+          targetSlug: target.targetSlug,
+        });
+        request.chatAdId = fresh.id;
+        request.budget = amount;
+        request.viewRate = newRate;
+        request.clickRate = newClick;
+        // Keep the advertiser's original manage request pointing at the restarted campaign.
+        for (const row of db.sponsorRequests ?? []) {
+          if (row.id !== request.id && row.chatAdId === target.id) {
+            row.chatAdId = fresh.id;
+            row.budget = amount;
+            row.viewRate = newRate;
+            row.clickRate = newClick;
+            row.price = amount;
+            row.paymentStatus = "paid";
+            row.status = "approved";
+          }
+        }
+        return { chatAd: fresh };
+      }
+    }
+
     const existing = db.chatAds.find((ad) => ad.requestId === request.id || ad.id === request.chatAdId);
     if (existing) {
       existing.name = creativeName;
@@ -148,44 +244,30 @@ export function bookRequestForPayment(
       existing.targetType = request.targetType;
       existing.targetName = request.targetName;
       existing.targetSlug = request.targetSlug;
-      existing.cpm = cpm;
-      existing.viewsPurchased = views;
       existing.startsAt = request.startsAt ?? null;
       existing.until = request.until ?? null;
+      existing.device = normalizeDevice(request.device ?? existing.device);
       existing.active = true;
       existing.company = request.company;
       request.chatAdId = existing.id;
       return { chatAd: existing };
     }
-    const id = `cad_${payment.id.slice(-10)}`;
-    const row: ChatAd = {
-      id,
-      name: creativeName,
-      advertiserEmail: request.email,
-      targetType: request.targetType,
-      targetId: request.targetId,
-      targetName: request.targetName,
-      targetSlug: request.targetSlug,
-      headline: request.headline || `${request.targetName} on ${getSiteSettings(db).siteName}`,
-      body: request.body || "Sponsored recommendation from our partner.",
-      ctaLabel: request.ctaLabel || "Learn more",
-      url: fallbackUrl,
-      cpm,
-      viewsPurchased: views,
-      viewsServed: 0,
-      clicks: 0,
-      until: request.until ?? null,
-      startsAt: request.startsAt ?? null,
-      weight: Math.min(10, Math.max(1, Math.round(request.weight ?? 1))),
-      active: true,
-      reportToken: `adrep_${payment.id.slice(-10)}_${request.id.slice(-6)}`,
-      createdAt: new Date().toISOString(),
-      createdBy: adminNote ? "Self-serve · approved" : "Self-serve · online payment",
-      requestId: request.id,
-      company: request.company,
-    };
-    db.chatAds.unshift(row);
-    request.chatAdId = id;
+    const viewRate = Math.max(0, Math.round(request.viewRate ?? request.cpm ?? chatAdCpm(db)));
+    const clickRate = Math.max(0, Math.round(request.clickRate ?? chatAdClickRate(db)));
+    const budget = amount > 0 ? amount : Math.max(0, Math.round(request.budget ?? request.price ?? 0));
+    // Prepaid wallet model: the paid budget lands in Ad Credits, then spends down per view/click.
+    creditWallet(db, request.email, request.company, budget, `Chat budget · ${creativeName}`, {
+      paymentId: payment.id,
+    });
+    const row = makeAd(budget, viewRate, clickRate, payment.id.slice(-10));
+    // makeAd generated its id before the wallet reference; link the ledger note.
+    if (db.adWalletLedger?.[0]) db.adWalletLedger[0].adId = row.id;
+    request.chatAdId = row.id;
+    request.budget = budget;
+    request.viewRate = viewRate;
+    request.clickRate = clickRate;
+    void chatAdTerms;
+    void chatAdWeight;
     return { chatAd: row };
   }
 
@@ -207,8 +289,10 @@ export function bookRequestForPayment(
     existing.startsAt = start;
     existing.days = days;
     existing.until = until;
+    existing.device = normalizeDevice(request.device ?? existing.device);
     existing.active = true;
     existing.amount = amountInr;
+    existing.priceLocked = existing.priceLocked ?? amountInr;
     existing.note = note;
     request.placementId = existing.id;
     return { placement: existing };
@@ -216,8 +300,8 @@ export function bookRequestForPayment(
 
   let slot = request.slot;
   let movedFrom: string | undefined;
-  const conflict = slotConflicts(db, request.targetType, request.listKey, request.slot, start, days);
-  if (conflict.length) {
+  const seat = slotSeatInfo(db, request.targetType, request.listKey, request.slot, start, days);
+  if (seat.full) {
     // Continue from the requested position, not from the top of the list, so a
     // paid booking lands on the next free slot instead of a premium podium.
     const free = firstFreeSlot(db, request.targetType, request.listKey, start, days, request.slot);
@@ -245,6 +329,9 @@ export function bookRequestForPayment(
     active: true,
     startsAt: start,
     days,
+    device: normalizeDevice(request.device),
+    // Price lock: the amount paid is saved on the booking and never re-priced later.
+    priceLocked: amountInr,
     requestId: request.id,
     company: request.company,
     advertiserEmail: request.email,

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import AdSurface from "@/components/AdSurface";
-import { serveAd } from "@/lib/adfill";
+import { serveAds } from "@/lib/adfill";
 import AiCard from "@/components/AiCard";
 import PostBody from "@/components/PostBody";
 import ShareButton from "@/components/ShareButton";
@@ -10,6 +10,7 @@ import { AiLogo, PriceBadge, Stars } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { POST_TYPE_LABEL, categoryName } from "@/lib/categories";
 import { buildView, formatDate, publishedPosts, rankedAis, readingTime } from "@/lib/rank";
+import { cleanSiteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
@@ -23,6 +24,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // publishedPosts also counts a scheduled post once its publish time has passed.
   const post = publishedPosts(db).find((p) => p.slug === slug);
   if (!post) return { title: "Post not found" };
+  const settings = getSiteSettings(db);
+  const site = cleanSiteUrl(settings.seo.siteUrl);
+  const image = post.coverImage || shareImageUrl(db, settings.seo);
   return {
     title: post.title,
     description: post.excerpt,
@@ -32,7 +36,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: post.title,
       description: post.excerpt,
       publishedTime: post.createdAt,
+      modifiedTime: post.updatedAt,
+      url: `${site}/blog/${post.slug}`,
+      siteName: settings.siteName,
+      images: [{ url: image, width: 1200, height: 630, alt: post.title }],
     },
+    twitter: { card: "summary_large_image", title: post.title, description: post.excerpt, images: [image] },
   };
 }
 
@@ -40,7 +49,7 @@ export default async function PostPage({ params }: Props) {
   const { slug } = await params;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   // Fill chain for the in-article slot: paid campaign → house ad → collapse.
-  const articleAd = await serveAd(db, "blog-inline");
+  const articleAds = await serveAds(db, "blog-inline");
   const post = publishedPosts(db).find((p) => p.slug === slug);
   if (!post) notFound();
 
@@ -58,6 +67,7 @@ export default async function PostPage({ params }: Props) {
   const category = related[0]?.ai.category;
   const topFive = category ? rankedAis(view, category).slice(0, 5) : [];
 
+  const site = cleanSiteUrl(settings.seo.siteUrl);
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -68,11 +78,11 @@ export default async function PostPage({ params }: Props) {
     author: { "@type": "Person", name: post.author },
     publisher: {
       "@type": "Organization",
-      name: "GiggleNode",
-      logo: { "@type": "ImageObject", url: "https://gigglenode.com/brand/logo.png" },
+      name: settings.siteName,
+      logo: { "@type": "ImageObject", url: `${site}/brand/logo.png` },
     },
-    image: "https://gigglenode.com/og.png",
-    mainEntityOfPage: { "@type": "WebPage", "@id": `https://gigglenode.com/blog/${post.slug}` },
+    image: post.coverImage || shareImageUrl(db, settings.seo),
+    mainEntityOfPage: { "@type": "WebPage", "@id": `${site}/blog/${post.slug}` },
   };
 
   return (
@@ -133,13 +143,14 @@ export default async function PostPage({ params }: Props) {
           )}
         </div>
 
-        {settings.adSurfaces.blogInline && (articleAd || settings.adHouseText) ? (
+        {settings.sponsorsEnabled && settings.adSurfaces.blogInline && (articleAds.length > 0 || settings.adHouseText) ? (
           <div className="mt-6">
             <AdSurface
-              ad={articleAd}
+              ads={articleAds}
               houseText={settings.adHouseText}
               houseHref={settings.adHouseHref}
               variant="inline"
+              rotationSeconds={settings.adRotationSeconds}
             />
           </div>
         ) : null}

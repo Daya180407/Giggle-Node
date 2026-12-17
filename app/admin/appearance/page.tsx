@@ -94,14 +94,16 @@ export default async function AdminAppearancePage({
                 required
               />
               <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
-                Update it when the rupee moves. Every sponsor price and chat CPM is saved in rupees and shown in dollars
-                at this rate.
+                Update it when the rupee moves. Every sponsor price and chat rate is saved in rupees: Indian visitors see
+                ₹, other countries see $ converted at this rate. Changing it applies to new bookings only; existing
+                bookings keep their locked price or rates.
               </p>
             </div>
             <div className="rounded-xl border border-line bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
               Example: a ₹15,000 booking shows as{" "}
-              <strong className="text-ink">{formatConvertedMoney(15000, "USD", appearance.usdRate)}</strong> on the
-              public sponsor page. Razorpay charges ₹15,000 and the card issuer does the live conversion.
+              <strong className="text-ink">{formatConvertedMoney(15000, "USD", appearance.usdRate)}</strong> to visitors
+              outside India (Indian visitors see ₹15,000). The order is charged in INR; the card issuer does the live
+              conversion.
             </div>
           </div>
         </section>

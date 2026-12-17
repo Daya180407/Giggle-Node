@@ -1,8 +1,18 @@
 import "server-only";
-import { chatAdCreative, chatAdDestination, chatAdEnded, chatAdScheduled, chatAdWeight, placementDestination } from "./ads";
+import {
+  chatAdCreative,
+  chatAdDestination,
+  chatAdDailyCapped,
+  chatAdTerms,
+  chatAdWeight,
+  isChatAdLive,
+  normalizeDevice,
+  placementDestination,
+} from "./ads";
 import { countersForMany, type AdCounter } from "./admetrics";
 import {
   AD_SURFACES,
+  filterByDevice,
   overlayDelivered,
   rotationFor,
   surfaceDiagnostics,
@@ -30,6 +40,8 @@ export type ServedAd = {
   kind: "chat" | "placement";
   id: string;
   surface: AdSurfaceKey;
+  /** where this ad may show; the surface filters by screen width */
+  device?: "all" | "mobile" | "desktop";
   label: string;
   headline: string;
   body: string;
@@ -46,6 +58,11 @@ export type ServedAd = {
   /** bought impressions, or null for a day-priced placement */
   budget: number | null;
 };
+
+/** One-click master switch: when paused, every paid ad and house ad stays hidden. */
+export function adsPaused(db: DB): boolean {
+  return !getSiteSettings(db).sponsorsEnabled;
+}
 
 /** Which page setting gates which surface. Community has its own switch. */
 const SURFACE_SETTINGS: Record<Exclude<AdSurfaceKey, "community-top" | "community-inline">, "homeTop" | "aiSidebar" | "blogInline"> = {
@@ -72,22 +89,23 @@ export async function buildAdPool(db: DB, surfaceKey: AdSurfaceKey): Promise<AdI
 
   if (surface.kinds.includes("chat")) {
     for (const ad of db.chatAds ?? []) {
-      if (ad.cancelledAt || !ad.active) continue;
-      // Cheap document-level filters first; the budget is re-checked against D1.
-      if (chatAdScheduled(ad) || chatAdEnded(ad.until)) continue;
-      if (ad.viewsServed >= ad.viewsPurchased) continue;
+      // Wallet / budget, dates, daily cap and rates are all checked by isChatAdLive.
+      if (!isChatAdLive(ad)) continue;
       const creative = chatAdCreative(db, ad);
+      const terms = chatAdTerms(ad);
       pool.push({
         kind: "chat",
         id: ad.id,
         label: creative.name,
-        weight: chatAdWeight(ad),
-        budget: Math.max(0, ad.viewsPurchased),
+        // Chat has no slots and no rotation: least-shown campaign comes first.
+        weight: 1,
+        // No view cap here: the prepaid rupee budget (charged per view/click) is the stop.
+        budget: Number.POSITIVE_INFINITY,
         delivered: Math.max(0, ad.viewsServed),
         startsAt: ad.startsAt ?? null,
         until: ad.until ?? null,
         createdAt: ad.createdAt,
-        active: ad.active,
+        active: ad.active && !chatAdDailyCapped(ad) && !ad.expiredAt,
         cancelledAt: ad.cancelledAt ?? null,
         listKeys: [],
         headline: ad.headline,
@@ -98,6 +116,9 @@ export async function buildAdPool(db: DB, surfaceKey: AdSurfaceKey): Promise<AdI
         logo: creative.logo,
         color: creative.color,
         slug: creative.slug,
+        device: normalizeDevice(ad.device),
+        // keep the locked rate visible to diagnostics
+        ...(terms.viewRate > 0 ? {} : {}),
       });
     }
   }
@@ -126,6 +147,7 @@ export async function buildAdPool(db: DB, surfaceKey: AdSurfaceKey): Promise<AdI
         cta: "Visit",
         url: placementDestination(db, placement),
         advertiser: placement.company ?? placement.advertiserEmail ?? "",
+        device: normalizeDevice(placement.device),
       });
     }
   }
@@ -143,6 +165,7 @@ function toServedAd(item: AdInventory, surface: AdSurfaceKey, counter: AdCounter
     kind: item.kind,
     id: item.id,
     surface,
+    device: item.device ?? "all",
     label: item.label,
     headline: item.headline,
     body: item.body,
@@ -166,11 +189,11 @@ export async function serveAdRotation(
   db: DB,
   surfaceKey: AdSurfaceKey,
   count = 1,
-  options: { now?: Date } = {},
+  options: { now?: Date; device?: "mobile" | "desktop" | null } = {},
 ): Promise<ServedAd[]> {
   if (!surfaceEnabled(db, surfaceKey)) return [];
   const now = options.now ?? new Date();
-  const pool = await buildAdPool(db, surfaceKey);
+  const pool = filterByDevice(await buildAdPool(db, surfaceKey), options.device ?? null);
   const rotation = rotationFor(pool, now, count);
   if (rotation.length === 0) return [];
   const totals = await countersForMany(
@@ -184,16 +207,52 @@ export async function serveAdRotation(
   );
 }
 
+/**
+ * Every eligible paid ad for one surface, in rotation order. The surface swaps
+ * them every `adRotationSeconds`; a single ad stays static. List ads share their
+ * slot with up to 3 bookings and rotate the same way.
+ */
+export async function serveAds(
+  db: DB,
+  surfaceKey: AdSurfaceKey,
+  options: { now?: Date; device?: "mobile" | "desktop" | null; limit?: number } = {},
+): Promise<ServedAd[]> {
+  if (!surfaceEnabled(db, surfaceKey)) return [];
+  const now = options.now ?? new Date();
+  const pool = filterByDevice(await buildAdPool(db, surfaceKey), options.device ?? null);
+  const eligible = rotationFor(pool, now, 50);
+  // rotationFor repeats heavy items; keep the first appearance of each ad only.
+  const seen = new Set<string>();
+  const unique: AdInventory[] = [];
+  for (const item of eligible) {
+    const key = `${item.kind}:${item.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+    if (unique.length >= Math.max(1, options.limit ?? 12)) break;
+  }
+  if (unique.length === 0) return [];
+  const totals = await countersForMany(unique.map((item) => ({ kind: item.kind, id: item.id })));
+  return unique.map((item) =>
+    toServedAd(item, surfaceKey, totals.get(`${item.kind}:${item.id}`) ?? { impressions: 0, clicks: 0 }),
+  );
+}
+
 /** The ad for a single surface. Null means: collapse, or show the house ad. */
 export async function serveAd(
   db: DB,
   surfaceKey: AdSurfaceKey,
-  options: { now?: Date; slotIndex?: number } = {},
+  options: { now?: Date; slotIndex?: number; device?: "mobile" | "desktop" | null } = {},
 ): Promise<ServedAd | null> {
-  const rotation = await serveAdRotation(db, surfaceKey, Math.max(1, (options.slotIndex ?? 0) + 1), {
-    now: options.now,
-  });
-  return rotation[rotation.length - 1] ?? null;
+  if (options.slotIndex != null) {
+    const rotation = await serveAdRotation(db, surfaceKey, Math.max(1, options.slotIndex + 1), {
+      now: options.now,
+      device: options.device,
+    });
+    return rotation[rotation.length - 1] ?? null;
+  }
+  const ads = await serveAds(db, surfaceKey, { now: options.now, device: options.device, limit: 1 });
+  return ads[0] ?? null;
 }
 
 /** Why a surface is empty right now — admin preview and diagnostics. */

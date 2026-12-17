@@ -5,12 +5,26 @@ import { useEffect, useRef } from "react";
 /**
  * Impression beacon for first-party inventory.
  *
- * It fires once, after the element has been at least half visible for a second,
- * so a card below the fold is not counted before anyone could have seen it. The
- * request carries a dedupe key for the current hour: two renders of the same
- * campaign on the same surface in the same hour count once, and the server drops
- * a repeated key as well.
+ * Rules (agreed in the feature list):
+ * - A view counts only while the ad is at least half visible on screen.
+ * - The timer pauses when the tab is hidden, when the ad scrolls off screen,
+ *   and while the pointer rests on the ad (hover).
+ * - One view per ad per page load: a per-load id goes into the dedupe key, so
+ *   a reload counts fresh but the same page load never double counts.
  */
+
+// One id per full page load (module scope survives component re-mounts).
+const PAGE_LOAD_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+// Keys already sent in this page load, so a re-mounted tracker sends nothing.
+const SENT_KEYS = new Set<string>();
+
+/** Screen width decides mobile vs desktop (no extra library). */
+export function visitorDevice(): "mobile" | "desktop" {
+  if (typeof window === "undefined") return "desktop";
+  return window.matchMedia("(max-width: 767px)").matches ? "mobile" : "desktop";
+}
+
 export default function AdTrackerView({
   kind,
   id,
@@ -24,66 +38,71 @@ export default function AdTrackerView({
   enabled?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
-  const sent = useRef(false);
 
   useEffect(() => {
-    if (!enabled || sent.current) return;
+    if (!enabled) return;
     const element = ref.current;
     if (!element) return;
+    const dedupeKey = `pl_${PAGE_LOAD_ID}_${surface ?? "any"}_${kind}_${id}`;
+    if (SENT_KEYS.has(dedupeKey)) return;
 
-    const hour = Math.floor(Date.now() / 3_600_000);
-    const dedupeKey = surface ? `imp_${surface}_${kind}_${id}_${hour}` : undefined;
-    const storageKey = `gn-ad-view-${surface ?? "any"}-${kind}-${id}`;
-    if (dedupeKey) {
-      try {
-        if (window.sessionStorage.getItem(storageKey) === dedupeKey) return;
-      } catch {
-        // Private mode without storage: the server dedupe still protects the count.
-      }
-    }
+    // Hover pauses the view timer; listen on the whole ad box around the marker.
+    const host = (element.closest("aside") as HTMLElement | null) ?? element;
 
-    let timer = 0;
+    let visible = false;
+    let hovered = false;
+    let remaining = 1000;
+    let done = false;
+
     const send = () => {
-      if (sent.current) return;
-      sent.current = true;
-      if (dedupeKey) {
-        try {
-          window.sessionStorage.setItem(storageKey, dedupeKey);
-        } catch {
-          // ignore
-        }
-      }
+      if (done) return;
+      done = true;
+      SENT_KEYS.add(dedupeKey);
       void fetch("/api/ads/view", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, id, surface, dedupeKey }),
+        body: JSON.stringify({ kind, id, surface, dedupeKey, device: visitorDevice() }),
         keepalive: true,
       }).catch(() => {});
     };
 
+    const timer = window.setInterval(() => {
+      if (done) return;
+      if (!visible || hovered || document.hidden) return;
+      remaining -= 200;
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        send();
+      }
+    }, 200);
+
+    let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === "undefined") {
-      send();
-      return;
+      visible = true;
+    } else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          visible = entries.some((entry) => entry.isIntersecting);
+        },
+        { threshold: 0.5 },
+      );
+      observer.observe(element);
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.some((entry) => entry.isIntersecting);
-        if (visible && !timer) {
-          timer = window.setTimeout(() => {
-            send();
-            observer.disconnect();
-          }, 1000);
-        } else if (!visible && timer) {
-          window.clearTimeout(timer);
-          timer = 0;
-        }
-      },
-      { threshold: 0.5 },
-    );
-    observer.observe(element);
+
+    const onEnter = () => {
+      hovered = true;
+    };
+    const onLeave = () => {
+      hovered = false;
+    };
+    host.addEventListener("pointerenter", onEnter);
+    host.addEventListener("pointerleave", onLeave);
+
     return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
+      window.clearInterval(timer);
+      observer?.disconnect();
+      host.removeEventListener("pointerenter", onEnter);
+      host.removeEventListener("pointerleave", onLeave);
     };
   }, [kind, id, surface, enabled]);
 

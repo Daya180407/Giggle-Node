@@ -23,6 +23,8 @@ export default function SponsorManageForm({
   currency,
   rate,
   chatCpm,
+  chatClickRate = 0,
+  minBudget = 500,
   initial,
 }: {
   token: string;
@@ -37,6 +39,8 @@ export default function SponsorManageForm({
   currency: string;
   rate: number;
   chatCpm: number;
+  chatClickRate?: number;
+  minBudget?: number;
   initial: {
     targetType: "ai" | "app";
     targetId: string;
@@ -51,6 +55,8 @@ export default function SponsorManageForm({
     url: string;
     dayCap: number;
     paid: boolean;
+    device?: "all" | "mobile" | "desktop";
+    budget?: number;
   };
 }) {
   const [targetType, setTargetType] = useState<"ai" | "app">(initial.targetType);
@@ -58,7 +64,8 @@ export default function SponsorManageForm({
   const [target, setTarget] = useState(`${initial.targetType}:${initial.targetId}`);
   const [slot, setSlot] = useState<SponsorSlotKey>(initial.slot);
   const [startDate, setStartDate] = useState(initial.startsAt);
-  const [views, setViews] = useState(initial.viewsPurchased);
+  const [budget, setBudget] = useState(Math.max(0, initial.budget ?? initial.viewsPurchased));
+  const [device, setDevice] = useState<"all" | "mobile" | "desktop">(initial.device ?? "all");
   const [headline, setHeadline] = useState(initial.headline);
   const [body, setBody] = useState(initial.body);
   const [cta, setCta] = useState(initial.ctaLabel);
@@ -76,7 +83,8 @@ export default function SponsorManageForm({
     key === "top3" && targetType === "ai" && listKey !== "all" && listKey !== "trending"
       ? (categoryPrices[listKey] ?? prices.top3 ?? 0)
       : (prices[key] ?? 0);
-  const estimate = Math.ceil((Math.max(0, views) / 1000) * Math.max(0, chatCpm));
+  const estimate = Math.max(0, Math.round(budget));
+  const estimatedViews = chatCpm > 0 ? Math.floor((Math.max(0, budget) / chatCpm) * 1000) : 0;
 
   function firstFree(nextList: string, choices = sponsorSlotsFor(targetType, nextList)) {
     return choices.find((row) => !(availability[`${nextList}:${row.key}`]?.booked ?? false))?.key ?? choices[0]?.key ?? "list5";
@@ -204,6 +212,22 @@ export default function SponsorManageForm({
             ))}
           </select>
         </div>
+        <div>
+          <label className="label" htmlFor="manageDevice">
+            Show on which screen?
+          </label>
+          <select
+            id="manageDevice"
+            name="device"
+            value={device}
+            onChange={(event) => setDevice(event.target.value === "mobile" ? "mobile" : event.target.value === "desktop" ? "desktop" : "all")}
+            className="field"
+          >
+            <option value="all">Dono (Mobile + Desktop)</option>
+            <option value="mobile">Mobile only</option>
+            <option value="desktop">Desktop only</option>
+          </select>
+        </div>
       </div>
 
       {kind === "placement" ? (
@@ -312,24 +336,33 @@ export default function SponsorManageForm({
             <input id="manageUrl" name="url" defaultValue={initial.url} className="field" placeholder="https://…" />
           </div>
           <div>
-            <label className="label" htmlFor="manageViews">
-              Views bought
+            <label className="label" htmlFor="manageBudget">
+              Budget (₹)
             </label>
             <input
-              id="manageViews"
-              name="viewsPurchased"
+              id="manageBudget"
+              name="budget"
               type="number"
-              min={100}
-              max={5000000}
+              min={minBudget}
+              max={100000000}
               step={100}
-              value={views}
-              onChange={(event) => setViews(Number(event.target.value) || 0)}
+              value={budget}
+              onChange={(event) => setBudget(Number(event.target.value) || 0)}
               className="field"
               disabled={initial.paid}
             />
             <p className="mt-1 text-[10px] text-muted">
-              {initial.paid ? "Views cannot change after payment." : `Quote ≈ ${money(estimate, currency, rate)}.`}
+              {initial.paid
+                ? "The budget is fixed after payment. Use Add budget on this page to fund the campaign further."
+                : `Quote ${money(estimate, currency, rate)} · about ${estimatedViews.toLocaleString("en-IN")} views.`}
             </p>
+          </div>
+          <div className="rounded-xl border border-line bg-slate-50/70 p-2.5 text-[11px] leading-relaxed text-slate-600">
+            <p className="font-semibold text-slate-700">Locked rates</p>
+            <p className="mt-0.5">
+              ₹{Math.max(0, chatCpm).toLocaleString("en-IN")} per 1000 views · ₹{Math.max(0, chatClickRate).toLocaleString("en-IN")} per click
+            </p>
+            <p className="text-[10px] text-muted">These rates stay with this campaign. A later rate change applies only to new bookings.</p>
           </div>
           <div>
             <label className="label" htmlFor="manageDayCap">

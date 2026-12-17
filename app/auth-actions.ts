@@ -60,6 +60,16 @@ const VERIFY_MAX_REQUESTS = 3;
 const MAGIC_TTL_MS = 20 * 60 * 1000;
 const MAGIC_WINDOW_MS = 15 * 60 * 1000;
 const MAGIC_MAX_REQUESTS = 5;
+/**
+ * One account is throttled on its own, independent of the source IP: rotating
+ * IPs must not turn a single account into an unlimited password guess target.
+ * The window expires by itself, so a real user is never locked out for good.
+ */
+const ACCOUNT_WINDOW_MS = 15 * 60 * 1000;
+const ACCOUNT_MAX_FAILURES = 5;
+/** One address may not be sprayed with login links, again regardless of IP. */
+const MAGIC_ACCOUNT_MAX = 3;
+const TOO_MANY_LOGINS = "Too many login attempts. Please try again in 15 minutes.";
 
 /** Only same-origin relative paths, so `//evil.com` cannot be used as an open redirect. */
 function safeNext(value: string): string {
@@ -186,6 +196,12 @@ function countEvents(db: DB, kind: AuthEvent["kind"], ip: string, windowMs: numb
   return db.authEvents.filter((e) => e.kind === kind && e.ip === ip && +new Date(e.at) > cutoff).length;
 }
 
+/** Attempts aimed at one account, counted without looking at the source IP. */
+function countAccountEvents(db: DB, kind: AuthEvent["kind"], who: string, windowMs: number): number {
+  const cutoff = Date.now() - windowMs;
+  return db.authEvents.filter((e) => e.kind === kind && e.who === who && +new Date(e.at) > cutoff).length;
+}
+
 /* -------------------------------- login ------------------------------- */
 
 export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
@@ -203,14 +219,20 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
   if (!getSiteSettings(db).security.emailLogin) {
     return { ok: false, error: "Email login is turned off by the administrator." };
   }
-  if (countEvents(db, "login", ip, LOGIN_WINDOW_MS) >= LOGIN_MAX_ATTEMPTS) {
-    return { ok: false, error: "Too many login attempts. Please try again in 15 minutes." };
+  // Two independent limits: the IP limit stops one source hammering the site,
+  // the account limit stops many sources hammering one address. Legacy `login`
+  // rows (and Google sign-ins) still count toward the IP limit as before.
+  const ipAttempts =
+    countEvents(db, "password-failed", ip, LOGIN_WINDOW_MS) + countEvents(db, "login", ip, LOGIN_WINDOW_MS);
+  const accountAttempts = countAccountEvents(db, "password-failed", email, ACCOUNT_WINDOW_MS);
+  if (ipAttempts >= LOGIN_MAX_ATTEMPTS || accountAttempts >= ACCOUNT_MAX_FAILURES) {
+    return { ok: false, error: TOO_MANY_LOGINS };
   }
 
   const user = await verifyCredentials(db, email, password);
   if (!user) {
     mutateDb((d) => {
-      d.authEvents.push({ ip, at: new Date().toISOString(), kind: "login" });
+      d.authEvents.push({ ip, at: new Date().toISOString(), kind: "password-failed", who: email });
       pruneAuthEvents(d);
     });
     return { ok: false, error: "Incorrect email or password." };
@@ -220,6 +242,16 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
       ok: false,
       error: "Verify your email first — open the magic link we sent when you signed up, or request a new one on the verify-email page.",
     };
+  }
+
+  // A correct password clears this account's failure streak, so an occasional
+  // typo never accumulates toward a lockout for a legitimate user.
+  if (accountAttempts > 0) {
+    mutateDb((d) => {
+      d.authEvents = d.authEvents.filter(
+        (event) => !(event.kind === "password-failed" && event.who === email),
+      );
+    });
   }
 
   await startSession(user.id);
@@ -238,7 +270,6 @@ export async function magicLinkAction(_prev: AuthState, formData: FormData): Pro
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const next = safeNext(String(formData.get("next") ?? "/"));
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Please enter a valid email address." };
-  if (!mailerConfigured()) return { ok: false, error: MAIL_UNAVAILABLE };
 
   const db = await refreshDb();
   const settings = getSiteSettings(db);
@@ -247,9 +278,23 @@ export async function magicLinkAction(_prev: AuthState, formData: FormData): Pro
   }
 
   const ip = await requestIp();
-  if (countEvents(db, "login", ip, MAGIC_WINDOW_MS) >= MAGIC_MAX_REQUESTS) {
-    return { ok: false, error: "Too many login attempts. Please try again in 15 minutes." };
+  // Same dual limit as the password form: one IP and one address are each
+  // capped, so neither IP rotation nor many visitors can spray a mailbox.
+  const ipRequests =
+    countEvents(db, "magic", ip, MAGIC_WINDOW_MS) + countEvents(db, "login", ip, MAGIC_WINDOW_MS);
+  const accountRequests = countAccountEvents(db, "magic", email, MAGIC_WINDOW_MS);
+  if (ipRequests >= MAGIC_MAX_REQUESTS || accountRequests >= MAGIC_ACCOUNT_MAX) {
+    return { ok: false, error: "Too many login link requests. Please try again in 15 minutes." };
   }
+
+  // Count the request before delivery is attempted: a mail provider that is down
+  // or unconfigured must not turn this into an unlimited link-spray endpoint.
+  mutateDb((d) => {
+    d.authEvents.push({ ip, at: new Date().toISOString(), kind: "magic", who: email });
+    pruneAuthEvents(d);
+  });
+
+  if (!mailerConfigured()) return { ok: false, error: MAIL_UNAVAILABLE };
 
   const user = db.users.find((row) => row.email.toLowerCase() === email && !row.banned);
   let magicLink: string | undefined;
@@ -264,8 +309,6 @@ export async function magicLinkAction(_prev: AuthState, formData: FormData): Pro
         target.loginTokenHash = tokenHash;
         target.loginTokenExpiresAt = expiresAt;
       }
-      d.authEvents.push({ ip, at: new Date().toISOString(), kind: "login" });
-      pruneAuthEvents(d);
     });
 
     const link = `${await siteOrigin()}/login/magic/${token}?next=${encodeURIComponent(next)}`;

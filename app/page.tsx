@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import AdSurface from "@/components/AdSurface";
-import { serveAd } from "@/lib/adfill";
+import { serveAds } from "@/lib/adfill";
 import AdTrackerView from "@/components/AdTrackerView";
 import AiCard from "@/components/AiCard";
 import AnimatedStats, { type HomeStat } from "@/components/AnimatedStats";
@@ -24,6 +24,7 @@ import PostCard from "@/components/PostCard";
 import RankTabs, { type RankRow, type RankTab } from "@/components/RankTabs";
 import { SectionHead } from "@/components/ui";
 import { movers } from "@/lib/insight";
+import { canonicalBase } from "@/lib/seo";
 import { USE_CASES } from "@/lib/usecases";
 import { getCurrentUser, requestIp } from "@/lib/auth";
 import { hashIp } from "@/lib/guard";
@@ -71,9 +72,11 @@ export default async function HomePage({
 }) {
   const { pricingReport } = await searchParams;
   const [db, user, cookieStore] = await Promise.all([readDb(), getCurrentUser(), cookies()]);
-  // Fill chain: eligible paid campaign → house ad → collapse.
-  const homeAd = await serveAd(db, "home-top");
   const settings = getSiteSettings(db);
+  const sponsoring = settings.sponsorsEnabled;
+  // Fill chain: eligible paid campaigns in rotation → house ad → collapse.
+  // One master switch hides every paid ad, house ad and the paid shelf at once.
+  const homeAds = sponsoring ? await serveAds(db, "home-top") : [];
   // Guests vote once per network; the cookie only remembers which option they picked.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);
   const guestIpHash = user ? null : await hashIp(await requestIp());
@@ -85,7 +88,6 @@ export default async function HomePage({
     .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
     .slice(0, 6);
   const trending = trendingAis(view, 4, settings.trendingAiIds);
-  const sponsoring = settings.sponsorsEnabled;
   // The trending grid also carries one paid card, placed right after #1.
   const trendingPlacement = sponsoring ? placementsFor(db, "ai", "trending")[0] : undefined;
   const trendingSponsorStat = trendingPlacement ? view.aiStats.get(trendingPlacement.targetId) : undefined;
@@ -260,6 +262,7 @@ export default async function HomePage({
     categoryCounts.set(ai.category, (categoryCounts.get(ai.category) ?? 0) + 1);
   }
 
+  const site = canonicalBase(db);
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -273,8 +276,8 @@ export default async function HomePage({
           "@type": "SoftwareApplication",
           name: s.ai.name,
           applicationCategory: `${s.ai.category}Application`,
-          url: `https://gigglenode.com/ai/${s.ai.slug}`,
-          image: `https://gigglenode.com/logos/${s.ai.slug}.png`,
+          url: `${site}/ai/${s.ai.slug}`,
+          image: `${site}/logos/${s.ai.slug}.png`,
           // Only tools with real votes carry a rating in structured data.
           ...(s.votes > 0
             ? {
@@ -466,9 +469,14 @@ export default async function HomePage({
         </Link>
       </section>
 
-      {settings.adSurfaces.homeTop && (homeAd || settings.adHouseText) ? (
+      {sponsoring && settings.adSurfaces.homeTop && (homeAds.length > 0 || settings.adHouseText) ? (
         <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-          <AdSurface ad={homeAd} houseText={settings.adHouseText} houseHref={settings.adHouseHref} />
+          <AdSurface
+            ads={homeAds}
+            houseText={settings.adHouseText}
+            houseHref={settings.adHouseHref}
+            rotationSeconds={settings.adRotationSeconds}
+          />
         </div>
       ) : null}
 
@@ -540,7 +548,7 @@ export default async function HomePage({
       </section>
 
       {/* Paid promotions */}
-      {settings.showPromotions && paidPicks.length ? (
+      {sponsoring && settings.showPromotions && paidPicks.length ? (
         <section id="promotions" className="pt-10 lg:pt-12">
           <PaidPromo items={paidPicks} heading={settings.promoHeading} subtitle={settings.promoSubtitle} />
         </section>
@@ -623,6 +631,7 @@ export default async function HomePage({
             mobileGroups={MOBILE_GROUPS}
             desktopGroups={DESKTOP_GROUPS}
             sponsored={sponsoredApps}
+            rotationSeconds={settings.adRotationSeconds}
           />
         </section>
 

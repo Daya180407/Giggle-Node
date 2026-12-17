@@ -10,7 +10,31 @@
  * the buyer; the card issuer converts at its own live rate at checkout.
  */
 
-export const DEFAULT_INR_PER_USD = 88;
+export const DEFAULT_INR_PER_USD = 92;
+
+/**
+ * Which currency a visitor sees. Indian visitors see rupees; everyone else sees
+ * dollars converted at the admin rate. The ?currency= switch overrides detection.
+ */
+export function displayCurrency(country: string | null | undefined, requested?: string | null): "INR" | "USD" {
+  const wanted = String(requested ?? "").trim().toUpperCase();
+  if (wanted === "INR" || wanted === "USD") return wanted;
+  return String(country ?? "").trim().toUpperCase() === "IN" ? "INR" : "USD";
+}
+
+/** Rounds a converted display price to a clean number for foreign visitors. */
+export function displayMoney(amountInr: number, currency: string, rate: number = DEFAULT_INR_PER_USD): string {
+  const amount = Number.isFinite(Number(amountInr)) ? Math.max(0, Number(amountInr)) : 0;
+  if (currency !== "USD") return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+  const usd = usdFromInr(amount, rate);
+  if (usd === 0) return "$0";
+  // Whole dollars above $20, cents below, so quotes stay easy to read.
+  const rounded = usd >= 20 ? Math.round(usd) : Math.round(usd * 100) / 100;
+  return `$${rounded.toLocaleString("en-US", {
+    minimumFractionDigits: rounded % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 /** A sane, admin-editable rupee-per-dollar rate (1–1000). */
 export function inrPerUsd(value: { usdRate?: number } | number | null | undefined): number {

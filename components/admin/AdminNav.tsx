@@ -61,6 +61,7 @@ const GROUPS: { label: string; tone: string; items: NavItem[] }[] = [
     tone: "from-rose-400 to-pink-300",
     items: [
       { href: "/admin/users", label: "Users & Roles", icon: "👥", area: "users", adminOnly: true },
+      { href: "/admin/seo", label: "SEO & Analytics Tags", icon: "🔎", area: "settings", adminOnly: true },
       { href: "/admin/roles", label: "Roles & Permissions", icon: "🔐", area: "users", adminOnly: true },
       { href: "/admin/security", label: "Spam & Security", icon: "🛡️", area: "security", adminOnly: true },
       { href: "/admin/settings", label: "Site Settings", icon: "⚙️", area: "settings", adminOnly: true },

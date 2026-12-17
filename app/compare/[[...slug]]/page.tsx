@@ -8,6 +8,7 @@ import { formatVotes } from "@/lib/format";
 import { getCurrentUser } from "@/lib/auth";
 import { categoryName } from "@/lib/categories";
 import { buildView, type AiStat } from "@/lib/rank";
+import { absoluteUrl, shareImageUrl } from "@/lib/seo";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 import type { SiteSettings } from "@/lib/types";
@@ -36,13 +37,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     })
     .filter(Boolean) as string[];
   const title = names.length >= 2 ? `${names.join(" vs ")} — Comparison` : "AI Compare — 2–3 AI Side by Side";
+  const description =
+    names.length >= 2
+      ? `An honest ${names.join(" vs ")} comparison — rating, price, free plan, models and best use cases, with real user ratings.`
+      : "Compare two or three AI tools side by side — rating, pricing, models and best use case.";
+  const settings = getSiteSettings(db);
+  const image = shareImageUrl(db, settings.seo);
   return {
     title,
-    description:
-      names.length >= 2
-        ? `An honest ${names.join(" vs ")} comparison — rating, price, free plan, models and best use cases, with real user ratings.`
-        : "Compare two or three AI tools side by side — rating, pricing, models and best use case.",
+    description,
     alternates: { canonical: `/compare/${slugs.join("-vs-")}` },
+    openGraph: { title, description, url: absoluteUrl(db, `/compare/${slugs.join("-vs-")}`), siteName: settings.siteName, images: [image] },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
   };
 }
 

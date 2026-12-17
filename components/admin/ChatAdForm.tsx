@@ -5,36 +5,44 @@ import { saveChatAdAction } from "@/app/actions";
 import { formatConvertedMoney } from "@/lib/currency";
 
 /**
- * Admin form for a sponsored chat card. Views are the product: the admin buys a
- * view budget and the card stops as soon as that budget has been served. The
- * estimated charge updates while typing, and a live preview shows the creative
- * exactly as it renders inside a chat message block.
+ * Admin form for a sponsored chat card. Budget is prepaid into the advertiser's
+ * Ad Credits wallet; every view and every click has its own locked rate. The
+ * card stops as soon as the budget cannot pay for another view.
  */
 export default function ChatAdForm({
   ais,
   apps,
   defaultCpm,
+  defaultClickRate = 0,
+  minBudget = 500,
   rate,
 }: {
   ais: { id: string; name: string; categoryName: string }[];
   apps: { slug: string; name: string; kind: "mobile" | "desktop" }[];
   defaultCpm: number;
+  /** default price per click (rupees) */
+  defaultClickRate?: number;
+  /** smallest budget (rupees) */
+  minBudget?: number;
   /** rupees per US dollar, only used for the converted estimate */
   rate: number;
 }) {
   const [targetType, setTargetType] = useState<"ai" | "app">("ai");
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
-  const [views, setViews] = useState(10000);
-  const [cpm, setCpm] = useState(defaultCpm);
+  const [budget, setBudget] = useState(Math.max(500, minBudget));
+  const [viewRate, setViewRate] = useState(defaultCpm);
+  const [clickRate, setClickRate] = useState(defaultClickRate);
+  const [dailyCap, setDailyCap] = useState(0);
   const [headline, setHeadline] = useState("");
   const [body, setBody] = useState("");
   const [cta, setCta] = useState("Try it free");
+  const [device, setDevice] = useState<"all" | "mobile" | "desktop">("all");
 
   const targets =
     targetType === "ai"
       ? ais.map((ai) => ({ value: `ai:${ai.id}`, label: `${ai.name} · ${ai.categoryName}` }))
       : apps.map((app) => ({ value: `app:${app.slug}`, label: `${app.name} · ${app.kind}` }));
-  const estimated = Math.ceil((Math.max(0, views) / 1000) * Math.max(0, cpm));
+  const estimatedViews = viewRate > 0 ? Math.floor((Math.max(0, budget) / viewRate) * 1000) : 0;
 
   function switchType(next: "ai" | "app") {
     setTargetType(next);
@@ -60,7 +68,7 @@ export default function ChatAdForm({
       </div>
       <div>
         <label className="label" htmlFor="chatAdEmail">
-          Advertiser email (for the report link)
+          Advertiser email (wallet + report link)
         </label>
         <input
           id="chatAdEmail"
@@ -156,56 +164,104 @@ export default function ChatAdForm({
         <label className="label" htmlFor="chatAdUrl">
           Destination URL (optional — defaults to the listing)
         </label>
-        <input
-          id="chatAdUrl"
-          name="url"
-          className="field"
-          placeholder="https://acme.com/offer"
-          inputMode="url"
-        />
+        <input id="chatAdUrl" name="url" className="field" placeholder="https://acme.com/offer" inputMode="url" />
       </div>
       <div>
-        <label className="label" htmlFor="chatAdViews">
-          Views bought
+        <label className="label" htmlFor="chatAdBudget">
+          Budget (₹) — prepaid Ad Credits
         </label>
         <input
-          id="chatAdViews"
-          name="viewsPurchased"
+          id="chatAdBudget"
+          name="budget"
           type="number"
-          min={100}
-          max={5000000}
+          min={minBudget}
+          max={100000000}
           step={100}
-          value={views}
-          onChange={(event) => setViews(Number(event.target.value) || 0)}
+          value={budget}
+          onChange={(event) => setBudget(Number(event.target.value) || 0)}
           className="field"
           required
         />
         <p className="mt-1 text-[11px] text-muted">
-          The ad stops by itself after exactly this many delivered views.
+          Minimum ₹{minBudget.toLocaleString("en-IN")}. Added to the wallet, then spent per view and per click.
         </p>
       </div>
       <div>
-        <label className="label" htmlFor="chatAdCpm">
-          CPM — price per 1000 views (₹)
+        <label className="label" htmlFor="chatAdViewRate">
+          View rate — price per 1000 views (₹)
         </label>
         <input
-          id="chatAdCpm"
-          name="cpm"
+          id="chatAdViewRate"
+          name="viewRate"
           type="number"
           min={0}
           max={100000}
-          value={cpm}
-          onChange={(event) => setCpm(Number(event.target.value) || 0)}
+          value={viewRate}
+          onChange={(event) => setViewRate(Number(event.target.value) || 0)}
           className="field"
           required
         />
-        <button type="button" onClick={() => setCpm(defaultCpm)} className="mt-1 text-[11px] font-semibold text-brand">
-          Use default rate
+        <button type="button" onClick={() => setViewRate(defaultCpm)} className="mt-1 text-[11px] font-semibold text-brand">
+          Use default view rate
         </button>
       </div>
       <div>
+        <label className="label" htmlFor="chatAdClickRate">
+          Click rate — price per click (₹)
+        </label>
+        <input
+          id="chatAdClickRate"
+          name="clickRate"
+          type="number"
+          min={0}
+          max={100000}
+          value={clickRate}
+          onChange={(event) => setClickRate(Number(event.target.value) || 0)}
+          className="field"
+          required
+        />
+        <button
+          type="button"
+          onClick={() => setClickRate(defaultClickRate)}
+          className="mt-1 text-[11px] font-semibold text-brand"
+        >
+          Use default click rate
+        </button>
+      </div>
+      <div>
+        <label className="label" htmlFor="chatAdDailyCap">
+          Daily spend cap (₹, 0 = off)
+        </label>
+        <input
+          id="chatAdDailyCap"
+          name="dailyCap"
+          type="number"
+          min={0}
+          max={100000000}
+          value={dailyCap}
+          onChange={(event) => setDailyCap(Number(event.target.value) || 0)}
+          className="field"
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor="chatAdDevice">
+          Show on which screen?
+        </label>
+        <select
+          id="chatAdDevice"
+          name="device"
+          value={device}
+          onChange={(event) => setDevice(event.target.value === "mobile" ? "mobile" : event.target.value === "desktop" ? "desktop" : "all")}
+          className="field"
+        >
+          <option value="all">Dono (Mobile + Desktop)</option>
+          <option value="mobile">Mobile only</option>
+          <option value="desktop">Desktop only</option>
+        </select>
+      </div>
+      <div>
         <label className="label" htmlFor="chatAdDays">
-          Also end after (days, 0 = view budget only)
+          Also end after (days, 0 = budget only)
         </label>
         <input id="chatAdDays" name="days" type="number" min={0} max={3650} defaultValue={0} className="field" />
       </div>
@@ -218,29 +274,18 @@ export default function ChatAdForm({
       </div>
       <div>
         <label className="label" htmlFor="chatAdWeight">
-          Rotation weight (1–10)
+          Rotation weight (1–10, kept for compatibility)
         </label>
-        <input
-          id="chatAdWeight"
-          name="weight"
-          type="number"
-          min={1}
-          max={10}
-          step={1}
-          defaultValue={1}
-          className="field"
-        />
-        <p className="mt-1 text-[11px] text-muted">
-          Heavier campaigns get more turns against other live cards in the same chat blocks.
-        </p>
+        <input id="chatAdWeight" name="weight" type="number" min={1} max={10} step={1} defaultValue={1} className="field" />
+        <p className="mt-1 text-[11px] text-muted">Chat shows ONE fixed card per visitor (least-shown first), so weight does not rotate cards.</p>
       </div>
 
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Estimated charge</p>
-        <p className="mt-1 text-xl font-extrabold text-ink">₹{estimated.toLocaleString("en-IN")}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700">Campaign budget</p>
+        <p className="mt-1 text-xl font-extrabold text-ink">₹{Math.max(0, budget).toLocaleString("en-IN")}</p>
         <p className="text-[10.5px] text-emerald-800">
-          {Math.max(0, views).toLocaleString("en-IN")} views × ₹{Math.max(0, cpm).toLocaleString("en-IN")} / 1000 ·{" "}
-          {formatConvertedMoney(estimated, "USD", rate)} on the public site
+          ≈ {estimatedViews.toLocaleString("en-IN")} views (at ₹{Math.max(0, viewRate).toLocaleString("en-IN")} / 1000) + clicks at ₹
+          {Math.max(0, clickRate).toLocaleString("en-IN")} each · {formatConvertedMoney(budget, "USD", rate)} on the public site
         </p>
       </div>
 
@@ -262,9 +307,9 @@ export default function ChatAdForm({
       </div>
 
       <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 text-[11.5px] leading-relaxed text-amber-900 sm:col-span-2">
-        Shown inline in every community room after each block of messages (admin setting, default every 20). Every card
-        carries a <strong>Sponsored</strong> label, counts a view when it becomes visible and a click on its button. The
-        advertiser report link is generated automatically.
+        One fixed chat card per visitor, after every block of messages. Budget is added to the advertiser wallet and
+        deducted per view and per click at the locked rates. When the budget cannot pay for another view the campaign
+        expires; restarting is a new booking at the current rates. Every card carries a <strong>Sponsored</strong> label.
       </div>
 
       <button className="btn btn-primary !py-2 text-xs sm:col-span-2" disabled={!targets.length}>

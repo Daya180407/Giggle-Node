@@ -10,6 +10,8 @@ import { formatVotes } from "@/lib/format";
 import { getCurrentUser } from "@/lib/auth";
 import { buildView } from "@/lib/rank";
 import { rankUseCase, relatedUseCases, useCaseBySlug, USE_CASES } from "@/lib/usecases";
+import { absoluteUrl, shareImageUrl } from "@/lib/seo";
+import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +22,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { use } = await params;
   const found = useCaseBySlug(use);
   if (!found) return { title: "Ranking not found" };
+  const db = readDb();
+  const settings = getSiteSettings(db);
+  const image = shareImageUrl(db, settings.seo);
+  const title = `Best AI for ${found.label} (2026) — Ranked by Real Ratings`;
+  const description = `${found.blurb} Ranked ${found.label.toLowerCase()} AI tools with a transparent weighted score, vote counts and pricing.`;
   return {
-    title: `Best AI for ${found.label} (2026) — Ranked by Real Ratings`,
-    description: `${found.blurb} Ranked ${found.label.toLowerCase()} AI tools with a transparent weighted score, vote counts and pricing.`,
+    title,
+    description,
     alternates: { canonical: `/ranking/${found.slug}` },
+    openGraph: { title, description, url: absoluteUrl(db, `/ranking/${found.slug}`), siteName: settings.siteName, images: [image] },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
   };
 }
 

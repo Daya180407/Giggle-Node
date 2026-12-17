@@ -6,6 +6,8 @@ import {
   saveSponsorPricesAction,
   saveSponsorshipAction,
   setBoostAction,
+  setChatAdsBookingOpenAction,
+  setSlotBookingOpenAction,
   setSponsoredAction,
   setSponsorsEnabledAction,
   toggleAllSponsorPlacementsAction,
@@ -42,7 +44,8 @@ const SAVED: Record<string, string> = {
   rates: "Slot prices saved. The public sponsor form now quotes these prices.",
   placement: "Sponsored placement saved.",
   request: "Sponsorship request updated.",
-  master: "Sponsor system switch saved.",
+  master: "Ads master switch saved. Paused hides all paid ads, chat ads, house ads and the home paid picks shelf.",
+  bookings: "Booking switch saved. Live placements keep serving; only new bookings change.",
   bulk: "Every placement was updated in one go.",
 };
 
@@ -135,11 +138,11 @@ export default async function AdminSponsorsPage({
       <section className="card border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold">Sponsor system control</h3>
+            <h3 className="text-sm font-bold">Ads master switch (one click)</h3>
             <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
-              One master switch for every paid list row and sponsored chat card. Pausing keeps all bookings, counters
-              and advertiser reports — it only stops them rendering. Use the bulk buttons for a quick freeze during an
-              audit or a campaign review.
+              One master switch for every paid list row, sponsored chat card, house ad, community house text and the home
+              “Paid AI picks” shelf. Pausing keeps all bookings, counters, wallets and advertiser reports — it only stops
+              them rendering. Resuming puts the same ads back.
             </p>
           </div>
           <span
@@ -147,7 +150,7 @@ export default async function AdminSponsorsPage({
               settings.sponsorsEnabled ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"
             }`}
           >
-            {settings.sponsorsEnabled ? "Paid placements live" : "All paid placements hidden"}
+            {settings.sponsorsEnabled ? "Ads On" : "Ads Paused"}
           </span>
         </div>
 
@@ -164,9 +167,10 @@ export default async function AdminSponsorsPage({
                 className="mt-0.5 h-4 w-4 accent-indigo-600"
               />
               <span>
-                <span className="block text-[12.5px] font-semibold text-ink">Show sponsor placements on the site</span>
+                <span className="block text-[12.5px] font-semibold text-ink">Show ads on the site (master switch)</span>
                 <span className="mt-0.5 block text-[10.5px] leading-relaxed text-muted">
-                  Off = no paid row inside lists, no sponsored chat card, and no trending paid card.
+                  Off = no paid placements, no chat ads, no house ads and no home “Paid AI picks” shelf. Bookings and
+                  wallets stay safe; resume shows the same ads again.
                 </span>
               </span>
             </label>
@@ -187,6 +191,83 @@ export default async function AdminSponsorsPage({
             </form>
           </div>
         </div>
+      </section>
+
+      {/* Public booking switch */}
+      <section className="card border-slate-200 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">New slot bookings</h3>
+            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
+              Off closes the public form for list placements on{" "}
+              <Link href="/sponsor" className="font-semibold text-brand">
+                /sponsor
+              </Link>
+              . Cards that are already booked keep running until their last day at their locked price. Chat campaigns
+              have their own switch below. Add a booking by hand below whenever you want one while the form is paused.
+            </p>
+          </div>
+          <span
+            className={`chip ${
+              settings.slotBookingOpen ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            {settings.slotBookingOpen ? "Booking open" : "Booking paused"}
+          </span>
+        </div>
+        <form
+          action={setSlotBookingOpenAction}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-slate-50/60 p-2.5"
+        >
+          <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+            <input type="checkbox" name="open" defaultChecked={settings.slotBookingOpen} className="mt-0.5 h-4 w-4 accent-indigo-600" />
+            <span>
+              <span className="block text-[12.5px] font-semibold text-ink">Accept new slot bookings</span>
+              <span className="mt-0.5 block text-[10.5px] leading-relaxed text-muted">
+                On = anyone can book a free seat in a list position. Off = the form only sells chat campaigns.
+              </span>
+            </span>
+          </label>
+          <button className="btn btn-primary !py-1.5 text-xs">Save booking switch</button>
+        </form>
+      </section>
+
+      {/* Chat booking switch */}
+      <section className="card border-slate-200 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">New chat ad bookings</h3>
+            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
+              Separate switch for new chat campaigns. Off hides the chat option on{" "}
+              <Link href="/sponsor" className="font-semibold text-brand">
+                /sponsor
+              </Link>
+              . Running chat campaigns keep going at their locked view and click rates.
+            </p>
+          </div>
+          <span
+            className={`chip ${
+              settings.chatAdsBookingOpen ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            {settings.chatAdsBookingOpen ? "Chat booking open" : "Chat booking paused"}
+          </span>
+        </div>
+        <form
+          action={setChatAdsBookingOpenAction}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-slate-50/60 p-2.5"
+        >
+          <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+            <input type="checkbox" name="open" defaultChecked={settings.chatAdsBookingOpen} className="mt-0.5 h-4 w-4 accent-indigo-600" />
+            <span>
+              <span className="block text-[12.5px] font-semibold text-ink">Accept new chat campaigns</span>
+              <span className="mt-0.5 block text-[10.5px] leading-relaxed text-muted">
+                On = anyone can book a chat campaign with a prepaid budget. Off = only list placements are sold.
+              </span>
+            </span>
+          </label>
+          <button className="btn btn-primary !py-1.5 text-xs">Save chat switch</button>
+        </form>
       </section>
 
       {/* Revenue summary */}
@@ -311,7 +392,9 @@ export default async function AdminSponsorsPage({
                   <div className="text-right">
                     <p className="text-sm font-extrabold text-ink">{money(request.price, currency, rate)}</p>
                     <p className="text-[10px] text-muted">
-                      {request.kind === "chat" ? `${(request.viewsPurchased ?? 0).toLocaleString("en-IN")} views` : "30 days"}
+                      {request.kind === "chat"
+                        ? `Budget ${money(request.budget ?? request.price, currency, rate)}`
+                        : "30 days"}
                     </p>
                   </div>
                 </div>
@@ -325,7 +408,8 @@ export default async function AdminSponsorsPage({
                   </span>
                   {request.kind === "chat" ? (
                     <span className="chip bg-white text-slate-600">
-                      ₹{(request.cpm ?? 0).toLocaleString("en-IN")} CPM
+                      ₹{(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")} / 1000 views + ₹
+                      {(request.clickRate ?? 0).toLocaleString("en-IN")} / click
                     </span>
                   ) : (
                     <>
@@ -439,7 +523,8 @@ export default async function AdminSponsorsPage({
           <div>
             <h3 className="text-sm font-bold">Slot availability</h3>
             <p className="mt-0.5 text-[11px] text-muted">
-              Checked for today. A booked position is exclusive — the public form disables it and shows its end date.
+              Checked for today. A position is full when all seats are taken; the public form shows “Full” or “X seats
+              left” and the booked-until date.
             </p>
           </div>
           <span className="chip bg-slate-100 text-slate-500">
@@ -453,11 +538,11 @@ export default async function AdminSponsorsPage({
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-[11.5px] font-semibold text-ink">{row.label}</p>
                 <span className={`chip ${row.free ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                  {row.free} free
+                  {row.free} open
                 </span>
               </div>
               <p className="mt-0.5 text-[10px] text-muted">
-                {row.booked} of {row.total} positions booked
+                {row.booked} of {row.total} positions full
               </p>
             </div>
           ))}
@@ -574,8 +659,9 @@ export default async function AdminSponsorsPage({
         <section className="card p-4">
           <h3 className="text-sm font-bold">Slot prices</h3>
           <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-            What each position costs for 30 days, saved in rupees. The public site shows the dollar equivalent at{" "}
-            {exchangeRateLabel(rate)}, and the sponsor form quotes the same numbers.
+            What each position costs for 30 days, saved in rupees. New prices apply only to new bookings; existing
+            bookings keep the price locked when they were booked. The public site shows ₹ for Indian visitors and the
+            dollar equivalent at {exchangeRateLabel(rate)} for other countries.
           </p>
           <form action={saveSponsorPricesAction} className="mt-3 space-y-2">
             {SPONSOR_SLOTS.map((slot) => (

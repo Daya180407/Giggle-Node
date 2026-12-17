@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
 import { readDb } from "@/lib/store";
 import { getCategories } from "@/lib/categories";
 import { publishedPosts } from "@/lib/rank";
+import { cleanSiteUrl } from "@/lib/seo";
+import { getSiteSettings } from "@/lib/settings";
 import { UNIVERSAL_ROOM_SLUG } from "@/lib/community-chat";
 import { USE_CASES } from "@/lib/usecases";
 
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const db = readDb();
-  const base = "https://gigglenode.com";
+  const base = cleanSiteUrl(getSiteSettings(db).seo.siteUrl);
   const now = new Date();
 
   const staticRoutes: MetadataRoute.Sitemap = [
@@ -29,6 +31,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/submit",
     "/sponsor",
     "/contributors",
+    "/changelog",
+    "/polls",
     "/about",
     "/contact",
     "/privacy",

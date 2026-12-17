@@ -1,9 +1,9 @@
 import { buildView, publishedPosts } from "@/lib/rank";
+import { cleanSiteUrl } from "@/lib/seo";
+import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
-
-const SITE = "https://gigglenode.com";
 
 function escapeXml(value: string) {
   return value
@@ -20,6 +20,7 @@ export async function GET() {
   const view = buildView(db);
   const posts = publishedPosts(db).slice(0, 30);
   const siteName = view.db.settings?.siteName ?? "GiggleNode";
+  const SITE = cleanSiteUrl(getSiteSettings(db).seo.siteUrl);
 
   const items = posts
     .map((post) => {

@@ -1,16 +1,23 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { requestChatTopUpAction, restartChatAdAction } from "@/app/actions";
 import SponsorManageForm from "@/components/SponsorManageForm";
 import {
   chatAdAnalytics,
+  chatAdLowBalance,
+  chatAdRates,
   chatAdReportPath,
   chatAdStatus,
+  chatAdTerms,
+  isChatAdLive,
   placementAnalytics,
   placementReportPath,
+  walletBalance,
 } from "@/lib/ads";
 import { getCategories } from "@/lib/categories";
-import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { displayCurrency, exchangeRateLabel, inrPerUsd } from "@/lib/currency";
+import { requestCountry } from "@/lib/payment-flow";
 import { getSiteSettings } from "@/lib/settings";
 import { allApps } from "@/lib/software";
 import {
@@ -34,7 +41,7 @@ export const metadata: Metadata = {
 
 type Props = {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ saved?: string; error?: string }>;
+  searchParams: Promise<{ saved?: string; error?: string; currency?: string }>;
 };
 
 const ERRORS: Record<string, string> = {
@@ -47,6 +54,10 @@ const ERRORS: Record<string, string> = {
   views: "Views bought must be between 100 and 5,000,000.",
   live: "This campaign has finished or expired, so it can no longer be edited.",
   rejected: "This booking was rejected, so it cannot be edited.",
+  budget: "Enter a budget of at least the minimum.",
+  wallet: "The wallet balance is too low to restart. Add funds first.",
+  payment: "Could not open the checkout. Please try again.",
+  notfound: "That campaign no longer exists.",
 };
 
 /**
@@ -56,14 +67,17 @@ const ERRORS: Record<string, string> = {
  */
 export default async function SponsorManagePage({ params, searchParams }: Props) {
   const { token } = await params;
-  const { saved, error } = await searchParams;
+  const { saved, error, currency: wantedCurrency } = await searchParams;
   const db = readDb();
   const request = (db.sponsorRequests ?? []).find((row) => row.manageToken === token);
   if (!request) notFound();
 
   const settings = getSiteSettings(db);
-  const currency = settings.appearance.currency;
+  const country = await requestCountry();
+  const currency = displayCurrency(country, wantedCurrency);
+  const otherCurrency = currency === "INR" ? "USD" : "INR";
   const rate = inrPerUsd(settings.appearance);
+  const minBudget = chatAdRates(db).minBudget;
   const kind = request.kind === "chat" ? "chat" : "placement";
   const categories = getCategories(db);
   const categoryNames = new Map(categories.map((category) => [category.slug, category.name]));
@@ -84,9 +98,15 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
   // Running campaigns stay editable so a wrong tool or position can be fixed;
   // a finished / expired booking is closed.
   const locked = Boolean(
-    (chatAd && (chatAd.viewsServed >= chatAd.viewsPurchased || chatAdStatus(chatAd) === "Expired")) ||
+    (chatAd &&
+      (chatAd.expiredAt ||
+        !isChatAdLive(chatAd) ||
+        chatAdTerms(chatAd).remaining + 1e-9 < chatAdTerms(chatAd).viewCost ||
+        chatAdStatus(chatAd) === "Expired")) ||
       (placement && sponsorEnded(placement.until)),
   );
+  const walletTotal = walletBalance(db, request.email);
+  const chatTermsNow = chatAd ? chatAdTerms(chatAd) : null;
   const canEdit = request.status !== "rejected" && !locked;
 
   const status = chatAd
@@ -148,7 +168,21 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
 
       {saved ? (
         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
-          Booking updated. Availability and the quote were checked again.
+          {saved === "restart"
+            ? "Campaign restarted as a new booking at the current rates. The new budget came from your Ad Credits wallet."
+            : "Booking updated. Availability and the quote were checked again."}
+        </div>
+      ) : null}
+      {chatAd && !locked && chatAdLowBalance(chatAd) ? (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
+          <strong>Budget is low (20% or less left).</strong> Add funds before it reaches zero to keep the same locked
+          rates. If the card expires, restarting is a new booking at the new rates.
+        </div>
+      ) : null}
+      {locked && kind === "chat" && chatAd ? (
+        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700">
+          <strong>Budget over — this campaign has expired.</strong> The old rate no longer applies. Restart it below as a
+          new booking; the current rates will apply and the budget will come from your wallet balance (₹{walletTotal.toLocaleString("en-IN")}).
         </div>
       ) : null}
       {error ? (
@@ -273,6 +307,71 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
         </section>
       )}
 
+      {kind === "chat" ? (
+        <section className="card mt-4 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Ad Credits wallet</h2>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Virtual ad balance for {request.email}. It is not real money and cannot be withdrawn; views and clicks
+                spend from it at the campaign&apos;s locked rates.
+              </p>
+            </div>
+            <span className="chip bg-emerald-50 text-emerald-700">{money(walletTotal, currency, rate)} Ad Credits</span>
+          </div>
+          {chatAd && chatTermsNow ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-muted">Campaign budget</p>
+                <p className="text-sm font-bold text-ink">
+                  {money(chatTermsNow.budget, currency, rate)} · spent {money(chatTermsNow.spent, currency, rate)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-muted">Budget left</p>
+                <p className="text-sm font-bold text-ink">{money(chatTermsNow.remaining, currency, rate)}</p>
+              </div>
+              <div className="rounded-lg border border-line bg-slate-50/70 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-muted">Locked rates</p>
+                <p className="text-sm font-bold text-ink">
+                  {money(chatTermsNow.viewRate, currency, rate)} / 1000 views · {money(chatTermsNow.clickRate, currency, rate)} / click
+                </p>
+              </div>
+            </div>
+          ) : null}
+          {chatAd ? (
+            locked ? (
+              <form action={restartChatAdAction} className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                <input type="hidden" name="token" value={token} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-semibold text-ink">Restart at the current rates</p>
+                  <p className="text-[10.5px] leading-relaxed text-muted">
+                    New rates: {chatAdRates(db).viewRate} per 1000 views + {chatAdRates(db).clickRate} per click. The new
+                    budget is your wallet balance ({money(walletTotal, currency, rate)}). Minimum budget is ₹{minBudget.toLocaleString("en-IN")}.
+                  </p>
+                </div>
+                <button className="btn btn-primary !py-2 text-xs">Restart (new rate)</button>
+              </form>
+            ) : (
+              <form action={requestChatTopUpAction} className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-slate-50/60 p-3">
+                <input type="hidden" name="token" value={token} />
+                <div>
+                  <label className="label !text-[10px]" htmlFor="topUpAmount">
+                    Add budget (₹)
+                  </label>
+                  <input id="topUpAmount" name="amount" type="number" min={1} max={100000000} step={100} defaultValue={1000} className="field !w-32 !py-1 text-xs" />
+                </div>
+                <button className="btn btn-primary !py-2 text-xs">Add funds</button>
+                <p className="w-full text-[10.5px] leading-relaxed text-muted">
+                  Adding funds before the budget reaches zero keeps this campaign&apos;s locked rates. The payment opens
+                  the checkout; the amount is credited to your wallet and added to this campaign.
+                </p>
+              </form>
+            )
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="mt-4">
         <SponsorManageForm
           token={token}
@@ -286,7 +385,9 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
           availability={availability}
           currency={currency}
           rate={rate}
-          chatCpm={Math.max(0, Math.round(request.cpm ?? 0))}
+          chatCpm={Math.max(0, Math.round(chatTermsNow?.viewRate ?? request.viewRate ?? request.cpm ?? 0))}
+          chatClickRate={Math.max(0, Math.round(chatTermsNow?.clickRate ?? request.clickRate ?? 0))}
+          minBudget={minBudget}
           initial={{
             targetType: request.targetType,
             targetId: request.targetId,
@@ -301,6 +402,8 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
             url: request.url ?? "",
             dayCap: kind === "chat" ? (request.days ?? 0) : 0,
             paid,
+            device: chatAd?.device ?? placement?.device ?? request.device ?? "all",
+            budget: chatTermsNow?.budget ?? request.budget ?? request.price,
           }}
         />
       </div>
@@ -328,8 +431,11 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
           </div>
         </dl>
         <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-          Rupee prices are shown in dollars at {exchangeRateLabel(rate)}. Razorpay charges the order in INR; your card
-          issuer converts at its live rate.
+          Indian visitors see rupees; other countries see dollars at {exchangeRateLabel(rate)}. {" "}
+          <Link href={`/sponsor/manage/${token}?currency=${otherCurrency}`} className="font-semibold text-brand hover:underline">
+            Show in {otherCurrency}
+          </Link>
+          . The order is charged in INR; a card issuer converts at its live rate.
         </p>
       </section>
 

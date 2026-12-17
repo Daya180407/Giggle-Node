@@ -11,7 +11,7 @@ export default function ChatSponsoredAd({ ad }: { ad: ServedAd }) {
   return (
     <aside
       aria-label="Sponsored"
-      className="relative overflow-hidden rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/95 to-white p-3 shadow-sm"
+      className="relative min-h-[132px] overflow-hidden rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/95 to-white p-3 shadow-sm"
     >
       <AdTrackerView kind={ad.kind} id={ad.id} surface={ad.surface} />
       <div className="flex items-start gap-2.5">

@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AdTrackerView from "@/components/AdTrackerView";
 import AiLogo from "@/components/AiLogo";
 import PricingReport from "@/components/PricingReport";
 import { PriceBadge, SponsoredTag, Stars } from "@/components/ui";
 import type { AppGroup } from "@/lib/apps/types";
-import { insertSponsors, type PlacedItem } from "@/lib/sponsors";
+import { insertSponsorGroups, type PlacedGroup } from "@/lib/sponsors";
 import type { PriceType, SponsorPlacement } from "@/lib/types";
 
 export type AppShowcaseItem = {
@@ -41,6 +41,7 @@ export default function AppShowcase({
   mobileGroups,
   desktopGroups,
   sponsored = [],
+  rotationSeconds = 5,
 }: {
   mobile: AppShowcaseItem[];
   desktop: AppShowcaseItem[];
@@ -48,11 +49,15 @@ export default function AppShowcase({
   desktopGroups: AppGroup[];
   /** paid rows inserted after the chosen position in the app list */
   sponsored?: { position: number; placement: SponsorPlacement; item: AppShowcaseItem }[];
+  /** seconds each ad stays in a shared slot before the next swaps in */
+  rotationSeconds?: number;
 }) {
   const [tab, setTab] = useState<"mobile" | "desktop">("mobile");
   const [group, setGroup] = useState("all");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [slotIndex, setSlotIndex] = useState<Record<number, number>>({});
+  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
 
   const items = tab === "mobile" ? mobile : desktop;
   const groups = tab === "mobile" ? mobileGroups : desktopGroups;
@@ -76,9 +81,28 @@ export default function AppShowcase({
   // paid slot instead of dropping the card at the end of the nine preview rows.
   const sponsorWindow = sponsorMode ? tabSponsors.reduce((max, row) => Math.max(max, row.position), 0) : 0;
   const visible = showAll ? filtered : filtered.slice(0, Math.max(9, sponsorWindow));
-  const rows: PlacedItem<AppShowcaseItem>[] = sponsorMode
-    ? insertSponsors(visible, tabSponsors)
+  const rows: PlacedGroup<AppShowcaseItem>[] = sponsorMode
+    ? insertSponsorGroups(visible, tabSponsors)
     : visible.map((item) => ({ item, sponsor: null }));
+  const rotatingSlots = rows.filter((row) => row.sponsor && row.sponsor.ads.length > 1).length;
+
+  useEffect(() => {
+    if (!rotatingSlots) return;
+    const seconds = Math.min(30, Math.max(1, Math.round(Number(rotationSeconds) || 5)));
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      setSlotIndex((current) => {
+        const next: Record<number, number> = { ...current };
+        for (const row of rows) {
+          if (!row.sponsor || row.sponsor.ads.length <= 1) continue;
+          if (hoveredSlot === row.sponsor.position) continue;
+          next[row.sponsor.position] = ((current[row.sponsor.position] ?? 0) + 1) % row.sponsor.ads.length;
+        }
+        return next;
+      });
+    }, seconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [rotatingSlots, rotationSeconds, rows, hoveredSlot]);
   const scored = items.filter((item) => typeof item.score === "number");
   const average = scored.length ? scored.reduce((sum, item) => sum + (item.score ?? 0), 0) / scored.length : 0;
   const selectedGroup = groups.find((g) => g.key === group);
@@ -181,7 +205,15 @@ export default function AppShowcase({
         key={`${tab}-${group}-${query}`}
         className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
       >
-        {rows.map(({ item, sponsor }, i) => {
+        {rows.map(({ item: baseItem, sponsor: group }, i) => {
+          const activeAd = group ? group.ads[(slotIndex[group.position] ?? 0) % group.ads.length] : null;
+          const item = activeAd ? activeAd.item : baseItem;
+          const sponsor = activeAd
+            ? { id: activeAd.id, slot: group!.slot, amount: activeAd.placement.amount, until: activeAd.placement.until }
+            : null;
+          const sponsorPosition = group?.position ?? null;
+          const sponsorCount = group?.ads.length ?? 1;
+          const sponsorSeat = activeAd ? group!.ads.findIndex((row) => row.id === activeAd.id) : 0;
           const body = (
             <>
               <AiLogo
@@ -202,7 +234,7 @@ export default function AppShowcase({
                     <span className="mt-0.5 block truncate text-[11px] text-muted">{item.note}</span>
                     {sponsor ? (
                       <span className="mt-0.5 block text-[10px] font-semibold text-amber-700">
-                        Sponsored placement · keeps its real position
+                        Sponsored {sponsorSeat + 1}/{sponsorCount} · keeps its real position
                       </span>
                     ) : null}
                   </span>
@@ -244,7 +276,7 @@ export default function AppShowcase({
             </>
           );
 
-          const className = `app-card anim-rise group flex flex-col rounded-xl border bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
+          const className = `app-card anim-rise group flex min-h-[132px] flex-col rounded-xl border bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
             sponsor ? "border-amber-200 bg-amber-50/40" : "border-line"
           }`;
 
@@ -253,9 +285,11 @@ export default function AppShowcase({
             : item.href;
           return (
             <div
-              key={`${tab}-${item.slug}${sponsor ? `-${sponsor.id}` : ""}`}
+              key={sponsor ? `${tab}-sponsor-slot-${sponsorPosition}` : `${tab}-${item.slug}`}
               className={className}
               style={{ animationDelay: `${i * 30}ms` }}
+              onPointerEnter={sponsor ? () => setHoveredSlot(sponsorPosition) : undefined}
+              onPointerLeave={sponsor ? () => setHoveredSlot(null) : undefined}
             >
               {sponsor ? <AdTrackerView kind="placement" id={sponsor.id} /> : null}
               {item.external || sponsor ? (

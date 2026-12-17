@@ -32,6 +32,7 @@ export default function SponsorPlacementForm({
   const [target, setTarget] = useState(ais[0] ? `ai:${ais[0].id}` : "");
   const [slot, setSlot] = useState<SponsorSlotKey>("list5");
   const [amount, setAmount] = useState(prices.list5 ?? 0);
+  const [device, setDevice] = useState<"all" | "mobile" | "desktop">("all");
 
   const appKind = listKey === "desktop" ? "desktop" : "mobile";
   const targets =
@@ -221,6 +222,31 @@ export default function SponsorPlacementForm({
             className="field"
           />
           <p className="mt-1 text-[11px] text-muted">The placement hides itself automatically after these days.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="sponsorDevice">
+            Show on which screen?
+          </label>
+          <select
+            id="sponsorDevice"
+            name="device"
+            value={device}
+            onChange={(event) => setDevice(event.target.value === "mobile" ? "mobile" : event.target.value === "desktop" ? "desktop" : "all")}
+            className="field"
+          >
+            <option value="all">Dono (Mobile + Desktop)</option>
+            <option value="mobile">Mobile only</option>
+            <option value="desktop">Desktop only</option>
+          </select>
+          <p className="mt-1 text-[10.5px] text-muted">Up to 3 bookings share one slot and rotate every few seconds.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="sponsorPriceLock">
+            Pricing lock
+          </label>
+          <p className="rounded-xl border border-line bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+            This amount is saved with the booking. A later price change never touches existing bookings.
+          </p>
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="sponsorNote">

@@ -1,8 +1,37 @@
 import { DEFAULT_CASHFREE_SETTINGS, DEFAULT_PAYMENT_SETTINGS } from "./payments";
-import type { DB, SiteSettings } from "./types";
+import type { DB, SeoSettings, SiteSettings } from "./types";
 
 export const AI_SEARCH_PROMPT =
   'You are GiggleNode search assistant. User query: {{query}}. Return ONLY JSON: {"category": "Writing|Coding|Image|Video|Voice|Music|Design|Productivity|Business|Education|Other", "budget": "free|freemium|paid|any", "use_case": "short text"}. Do NOT invent any AI name. Only return category.';
+
+export const DEFAULT_SEO_SETTINGS: SeoSettings = {
+  siteUrl: "https://gigglenode.com",
+  defaultTitle: "GiggleNode — Find the Best AI Tools, Rated by Real Users",
+  defaultDescription:
+    "Discover the best AI tools for every job. Real user ratings, model-level detail, honest comparisons, paid-plan picks and expert guides — plus AI mobile apps and desktop software.",
+  keywords: [
+    "AI tools",
+    "best AI tools 2026",
+    "AI tools directory",
+    "AI ranking",
+    "AI comparison",
+    "AI reviews",
+    "AI models",
+    "free AI tools",
+    "AI apps",
+    "AI desktop software",
+    "GiggleNode",
+  ],
+  ogImage: "/og.png",
+  twitterHandle: "@gigglenode",
+  indexable: true,
+  googleVerification: "",
+  bingVerification: "",
+  gtmId: "",
+  ga4Id: "",
+  metaPixelId: "",
+  clarityId: "",
+};
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   announcementEnabled: false,
@@ -116,10 +145,19 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     logoImage: "",
     festiveLogo: "",
     festiveLogoUntil: null,
-    usdRate: 88,
+    usdRate: 92,
   },
+  seo: DEFAULT_SEO_SETTINGS,
   payments: DEFAULT_PAYMENT_SETTINGS,
   sponsorsEnabled: true,
+  // New list placements start closed; the admin switch on /admin/sponsors reopens them.
+  slotBookingOpen: false,
+  // Chat campaigns have their own booking switch, separate from list placements.
+  chatAdsBookingOpen: true,
+  // Up to 3 bookings share one slot; each ad stays 5 seconds before the next swap.
+  adSeatsPerSlot: 3,
+  adRotationSeconds: 5,
+  adClickGuard: true,
   socials: [],
   menu: [],
   changelogEnabled: true,
@@ -189,6 +227,11 @@ export function getSiteSettings(db: DB): SiteSettings {
       // INR; reading them as dollars keeps every page on the converted format.
       currency: "USD",
     },
+    seo: {
+      ...DEFAULT_SEO_SETTINGS,
+      ...(saved.seo ?? {}),
+      keywords: Array.isArray(saved.seo?.keywords) ? saved.seo.keywords : DEFAULT_SEO_SETTINGS.keywords,
+    },
     adSurfaces: { ...DEFAULT_SITE_SETTINGS.adSurfaces, ...(saved.adSurfaces ?? {}) },
     payments: {
       ...DEFAULT_PAYMENT_SETTINGS,
@@ -201,5 +244,10 @@ export function getSiteSettings(db: DB): SiteSettings {
     quizQuestions: DEFAULT_SITE_SETTINGS.quizQuestions.map(
       (q) => saved.quizQuestions?.find((saved) => saved.id === q.id) ?? q,
     ),
+    slotBookingOpen: saved.slotBookingOpen ?? DEFAULT_SITE_SETTINGS.slotBookingOpen,
+    chatAdsBookingOpen: saved.chatAdsBookingOpen ?? DEFAULT_SITE_SETTINGS.chatAdsBookingOpen,
+    adSeatsPerSlot: Math.min(3, Math.max(1, Math.round(Number(saved.adSeatsPerSlot) || DEFAULT_SITE_SETTINGS.adSeatsPerSlot))),
+    adRotationSeconds: Math.min(30, Math.max(1, Math.round(Number(saved.adRotationSeconds) || DEFAULT_SITE_SETTINGS.adRotationSeconds))),
+    adClickGuard: saved.adClickGuard ?? DEFAULT_SITE_SETTINGS.adClickGuard,
   };
 }

@@ -22,7 +22,23 @@ import {
   UNIVERSAL_ROOM_ID,
   UNIVERSAL_ROOM_SLUG,
 } from "@/lib/community-chat";
-import { CHAT_AD_MAX_VIEWS, CHAT_AD_MIN_VIEWS, chatAdCpm, chatAdPrice, isChatAdLive } from "@/lib/ads";
+import {
+  CHAT_AD_MAX_BUDGET,
+  CHAT_AD_MAX_VIEWS,
+  CHAT_AD_MIN_VIEWS,
+  chatAdClickRate,
+  chatAdCpm,
+  chatAdDailyCap,
+  chatAdMinBudget,
+  chatAdPrice,
+  chatAdRates,
+  chatAdTerms,
+  creditWallet,
+  isChatAdLive,
+  normalizeDevice,
+  roundAdMoney,
+  walletBalance,
+} from "@/lib/ads";
 import { getCurrentUser, requestIp } from "@/lib/auth";
 import { getCurrentOwner } from "@/lib/owner-auth";
 import { ownsAi } from "@/lib/owners";
@@ -30,7 +46,7 @@ import { CATEGORIES, getCategories, slugifyCategory } from "@/lib/categories";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { parseCsv } from "@/lib/csv";
 import { criteriaOverall, readCriteria } from "@/lib/criteria";
-import { inrPerUsd } from "@/lib/currency";
+import { displayCurrency, inrPerUsd } from "@/lib/currency";
 import { findBadWord, hashIp, isBlockedIp, normalizeIpList, normalizeWordList } from "@/lib/guard";
 import { deliverEmails, mailerConfigured } from "@/lib/mailer";
 import { pushNotification, queueEmail, renderTemplate } from "@/lib/notify";
@@ -59,6 +75,7 @@ import {
   money,
   slotConflicts,
   slotMeta,
+  slotSeatInfo,
   SPONSOR_SLOTS,
   SPONSOR_SLOT_KEYS,
   sponsorEnded,
@@ -1126,6 +1143,11 @@ export async function reportCommunityMessageAction(formData: FormData) {
 const SPONSOR_MAX_DAYS = 3650;
 
 /** A safe booking start date: today or a future day, never in the past. */
+/** Reads the Mobile / Desktop / Dono option from a booking form. */
+function sponsorDevice(formData: FormData): "all" | "mobile" | "desktop" {
+  return normalizeDevice(String(formData.get("device") ?? "all"));
+}
+
 function sponsorStartDay(raw: unknown): string {
   const value = String(raw ?? "").trim();
   const today = sponsorToday();
@@ -1326,16 +1348,256 @@ export async function reviewCommunityReportAction(formData: FormData) {
 
 /* ------------------------------ chat ads ------------------------------ */
 
-/** Admin default price per 1000 chat impressions. */
+/** Admin default price per 1000 chat views (kept for the old form). */
 export async function saveChatAdCpmAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const value = Number(formData.get("chatAdCpm") ?? 0);
   mutateDb((db) => {
     db.chatAdCpm = Number.isFinite(value) && value >= 0 ? Math.min(100000, Math.round(value)) : 0;
-    logAdminAction(db, admin, "chat ad rate", "Chat CPM", `${money(db.chatAdCpm)} per 1000 views`);
+    logAdminAction(db, admin, "chat ad rate", "Chat view rate", `${money(db.chatAdCpm)} per 1000 views`);
   });
   revalidatePath("/admin/ads");
   redirect("/admin/ads?saved=cpm");
+}
+
+/**
+ * Admin sets the chat rates: view rate (per 1000 views), click rate (per click),
+ * smallest budget and the optional per-day cap. New bookings get the new rate;
+ * running bookings keep the rates locked at their booking time.
+ */
+export async function saveChatAdRatesAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const viewRate = Math.round(Number(formData.get("viewRate") ?? 0));
+  const clickRate = Math.round(Number(formData.get("clickRate") ?? 0));
+  const minBudget = Math.round(Number(formData.get("minBudget") ?? 0));
+  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
+  if (!Number.isFinite(viewRate) || viewRate < 0 || viewRate > 100000) redirect("/admin/ads?error=viewrate");
+  if (!Number.isFinite(clickRate) || clickRate < 0 || clickRate > 100000) redirect("/admin/ads?error=clickrate");
+  if (!Number.isFinite(minBudget) || minBudget < 1 || minBudget > 10000000) redirect("/admin/ads?error=minbudget");
+  if (!Number.isFinite(dailyCap) || dailyCap < 0 || dailyCap > 100000000) redirect("/admin/ads?error=dailycap");
+  mutateDb((db) => {
+    db.chatAdCpm = Math.min(100000, Math.max(0, viewRate));
+    db.chatAdClickRate = Math.min(100000, Math.max(0, clickRate));
+    db.chatAdMinBudget = Math.min(10000000, Math.max(1, minBudget));
+    db.chatAdDailyCap = Math.min(100000000, Math.max(0, dailyCap));
+    logAdminAction(
+      db,
+      admin,
+      "chat ad rates",
+      "Chat view + click rates",
+      `₹${viewRate}/1000 views · ₹${clickRate}/click · min budget ₹${minBudget} · daily cap ₹${dailyCap || "off"}. New bookings only.`,
+    );
+  });
+  revalidatePath("/admin/ads");
+  revalidatePath("/sponsor");
+  redirect("/admin/ads?saved=rates");
+}
+
+/** Admin controls: seats per slot, rotation seconds and the click guard switch. */
+export async function saveAdControlsAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const seats = Math.round(Number(formData.get("adSeatsPerSlot") ?? 3));
+  const seconds = Math.round(Number(formData.get("adRotationSeconds") ?? 5));
+  const clickGuard = formData.get("adClickGuard") === "on";
+  mutateDb((db) => {
+    const settings = getSiteSettings(db);
+    db.settings = {
+      ...settings,
+      adSeatsPerSlot: Math.min(3, Math.max(1, Number.isFinite(seats) ? seats : 3)),
+      adRotationSeconds: Math.min(30, Math.max(1, Number.isFinite(seconds) ? seconds : 5)),
+      adClickGuard: clickGuard,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      "ad controls saved",
+      "Seats · rotation · click guard",
+      `${db.settings.adSeatsPerSlot} seats per slot · ${db.settings.adRotationSeconds}s rotation · click guard ${clickGuard ? "on" : "off"}. New slots use the seat count; live ads keep their seats.`,
+    );
+  });
+  revalidatePath("/admin/ads");
+  revalidatePath("/admin/sponsors");
+  revalidatePath("/sponsor");
+  redirect("/admin/ads?saved=controls");
+}
+
+/** Separate switch for new chat campaign bookings (list placements have their own). */
+export async function setChatAdsBookingOpenAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const open = formData.get("open") === "on";
+  mutateDb((db) => {
+    const settings = getSiteSettings(db);
+    db.settings = {
+      ...settings,
+      chatAdsBookingOpen: open,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      open ? "chat bookings opened" : "chat bookings paused",
+      "Chat ad bookings",
+      open ? "New chat campaigns can be booked again" : "New chat campaigns paused · live chat campaigns keep running",
+    );
+  });
+  revalidatePath("/sponsor");
+  revalidatePath("/admin/ads");
+  revalidatePath("/admin/sponsors");
+  redirect("/admin/ads?saved=bookings");
+}
+
+/** Admin adds (or removes) Ad Credits in an advertiser wallet. Virtual credits only. */
+export async function creditAdWalletAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const email = String(formData.get("email") ?? "").trim().slice(0, 160);
+  const name = String(formData.get("name") ?? "").trim().slice(0, 90);
+  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  const note = String(formData.get("note") ?? "").trim().slice(0, 160) || "Admin wallet adjustment";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000000) {
+    redirect("/admin/ads?error=wallet");
+  }
+  mutateDb((db) => {
+    if (amount > 0) {
+      creditWallet(db, email, name, amount, note, { type: "credit" });
+    } else {
+      const wallet = (db.adWallets ?? []).find((row) => row.email.toLowerCase() === email.toLowerCase());
+      const debit = Math.min(Math.abs(amount), wallet?.balance ?? 0);
+      if (wallet && debit > 0) {
+        wallet.balance = roundAdMoney(Math.max(0, wallet.balance - debit));
+        wallet.updatedAt = new Date().toISOString();
+        if (!Array.isArray(db.adWalletLedger)) db.adWalletLedger = [];
+        db.adWalletLedger.unshift({
+          id: uid("led"),
+          email: wallet.email,
+          amount: -debit,
+          type: "adjustment",
+          note,
+          at: new Date().toISOString(),
+        });
+      }
+    }
+    logAdminAction(db, admin, "wallet adjusted", email, `${amount > 0 ? "+" : "-"}₹${Math.abs(amount)} Ad Credits · ${note}`);
+  });
+  revalidatePath("/admin/ads");
+  redirect("/admin/ads?saved=wallet");
+}
+
+/**
+ * Restart an expired chat campaign. This is a NEW booking: the current rates
+ * apply and the budget comes from the advertiser's remaining wallet balance.
+ */
+export async function restartChatAdAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const id = String(formData.get("id") ?? "");
+  const token = String(formData.get("token") ?? "");
+  let problem = "";
+  mutateDb((db) => {
+    const old = id ? (db.chatAds ?? []).find((row) => row.id === id) : undefined;
+    const tokenRequest = token ? (db.sponsorRequests ?? []).find((row) => row.manageToken === token) : undefined;
+    const source = old ?? (tokenRequest?.chatAdId ? (db.chatAds ?? []).find((row) => row.id === tokenRequest.chatAdId) : undefined);
+    if (!source) {
+      problem = "notfound";
+      return;
+    }
+    // Keep the advertiser's manage link on the new campaign too: by token, or by
+    // the request that created the expired campaign when an admin restarts it.
+    const linkedRequests = (db.sponsorRequests ?? []).filter(
+      (row) => tokenRequest ? row.id === tokenRequest.id : row.id === source.requestId || row.chatAdId === source.id,
+    );
+    if (isChatAdLive(source)) {
+      problem = "live";
+      return;
+    }
+    // One chain, one live campaign: an old expired row from the same booking must
+    // not be restarted again while a newer replacement is already running.
+    const emailLower = source.advertiserEmail.toLowerCase();
+    const replacementLive = (db.chatAds ?? []).some(
+      (row) =>
+        row.id !== source.id &&
+        isChatAdLive(row) &&
+        (source.requestId ? row.requestId === source.requestId : row.advertiserEmail.toLowerCase() === emailLower),
+    );
+    if (replacementLive) {
+      problem = "live";
+      return;
+    }
+    const rates = chatAdRates(db);
+    const balance = walletBalance(db, source.advertiserEmail);
+    if (balance + 1e-9 < rates.minBudget) {
+      problem = "wallet";
+      return;
+    }
+    const budget = roundAdMoney(balance);
+    const now = new Date().toISOString();
+    const freshId = uid("cad");
+    const fresh = {
+      ...source,
+      id: freshId,
+      name: source.name,
+      headline: source.headline,
+      body: source.body,
+      ctaLabel: source.ctaLabel,
+      url: source.url,
+      targetType: source.targetType,
+      targetId: source.targetId,
+      targetName: source.targetName,
+      targetSlug: source.targetSlug,
+      advertiserEmail: source.advertiserEmail,
+      company: source.company,
+      cpm: rates.viewRate,
+      viewRate: rates.viewRate,
+      clickRate: rates.clickRate,
+      budget,
+      spent: 0,
+      spentByDay: {},
+      dailyCap: source.dailyCap ?? 0,
+      device: normalizeDevice(source.device),
+      viewsPurchased: rates.viewRate > 0 ? Math.floor((budget / rates.viewRate) * 1000) : 0,
+      viewsServed: 0,
+      clicks: 0,
+      viewsMobile: 0,
+      viewsDesktop: 0,
+      clicksMobile: 0,
+      clicksDesktop: 0,
+      active: true,
+      expiredAt: null,
+      lowBalanceNotifiedAt: null,
+      cancelledAt: null,
+      cancelReason: null,
+      refundAmount: null,
+      reportToken: uid("adrep"),
+      createdAt: now,
+      createdBy: `Restarted${admin?.name ? ` by ${admin.name}` : ""} · new rate`,
+      requestId: source.requestId,
+      startedAt: now,
+    };
+    if (!Array.isArray(db.chatAds)) db.chatAds = [];
+    db.chatAds.unshift(fresh);
+    for (const request of linkedRequests) {
+      request.chatAdId = freshId;
+      request.budget = budget;
+      request.viewRate = rates.viewRate;
+      request.clickRate = rates.clickRate;
+      request.price = budget;
+      request.status = "approved";
+      request.paymentStatus = "paid";
+      request.note = `${request.note ? `${request.note} · ` : ""}Restarted at new rate ₹${rates.viewRate}/1000 + ₹${rates.clickRate}/click`;
+    }
+    logAdminAction(
+      db,
+      admin,
+      "chat ad restarted",
+      `${source.name}`,
+      `New rate ₹${rates.viewRate}/1000 views + ₹${rates.clickRate}/click · wallet budget ₹${budget.toLocaleString("en-IN")}`,
+    );
+  });
+  if (token) {
+    redirect(problem ? `/sponsor/manage/${token}?error=${problem}` : `/sponsor/manage/${token}?saved=restart`);
+  }
+  redirect(problem ? `/admin/ads?error=${problem}` : `/admin/ads?saved=restart`);
 }
 
 /** Creates a sponsored chat campaign, sold by views with a hard view budget. */
@@ -1347,21 +1609,25 @@ export async function saveChatAdAction(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim().slice(0, 160);
   const ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
   const rawUrl = String(formData.get("url") ?? "").trim();
-  const viewsPurchased = Math.round(Number(formData.get("viewsPurchased") ?? 0));
-  const cpm = Math.round(Number(formData.get("cpm") ?? 0));
+  const budget = Math.round(Number(formData.get("budget") ?? 0));
+  const viewRate = Math.round(Number(formData.get("viewRate") ?? formData.get("cpm") ?? chatAdCpm(readDb())));
+  const clickRate = Math.round(Number(formData.get("clickRate") ?? chatAdClickRate(readDb())));
+  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
+  const device = sponsorDevice(formData);
   const days = Math.round(Number(formData.get("days") ?? 0));
   const startsAtRaw = String(formData.get("startsAt") ?? "").trim();
   const startsAt = /^\d{4}-\d{2}-\d{2}$/.test(startsAtRaw) ? startsAtRaw : null;
   const weight = Math.min(10, Math.max(1, Math.round(Number(formData.get("weight") ?? 1) || 1)));
+  const minBudget = chatAdMinBudget(readDb());
 
   if (name.length < 2) redirect("/admin/ads?error=name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/admin/ads?error=email");
   if (headline.length < 4) redirect("/admin/ads?error=headline");
   if (body.length < 4) redirect("/admin/ads?error=body");
-  if (!Number.isFinite(viewsPurchased) || viewsPurchased < CHAT_AD_MIN_VIEWS || viewsPurchased > CHAT_AD_MAX_VIEWS) {
-    redirect("/admin/ads?error=views");
-  }
-  if (!Number.isFinite(cpm) || cpm < 0 || cpm > 100000) redirect("/admin/ads?error=cpm");
+  if (!Number.isFinite(budget) || budget < minBudget || budget > CHAT_AD_MAX_BUDGET) redirect("/admin/ads?error=budget");
+  if (!Number.isFinite(viewRate) || viewRate < 0 || viewRate > 100000) redirect("/admin/ads?error=viewrate");
+  if (!Number.isFinite(clickRate) || clickRate < 0 || clickRate > 100000) redirect("/admin/ads?error=clickrate");
+  if (!Number.isFinite(dailyCap) || dailyCap < 0 || dailyCap > 100000000) redirect("/admin/ads?error=dailycap");
   if (rawUrl && !/^https?:\/\//i.test(rawUrl)) redirect("/admin/ads?error=url");
 
   let problem = "";
@@ -1393,24 +1659,34 @@ export async function saveChatAdAction(formData: FormData) {
       body,
       ctaLabel,
       url: rawUrl || fallbackUrl,
-      cpm: Number.isFinite(cpm) ? cpm : chatAdCpm(db),
-      viewsPurchased,
+      cpm: viewRate,
+      viewRate,
+      clickRate,
+      budget,
+      spent: 0,
+      dailyCap: dailyCap > 0 ? dailyCap : 0,
+      spentByDay: {},
+      viewsPurchased: viewRate > 0 ? Math.floor((budget / viewRate) * 1000) : 0,
       viewsServed: 0,
       clicks: 0,
       until: banDaysUntil(days),
       startsAt,
       weight,
+      device,
+      expiredAt: null,
       active: true,
       reportToken: uid("adrep"),
       createdAt: new Date().toISOString(),
       createdBy: admin.name,
     });
+    // Budget enters the advertiser's virtual wallet, then spends down per view/click.
+    creditWallet(db, email, name, budget, `Admin campaign budget · ${name}`, { adId: id });
     logAdminAction(
       db,
       admin,
       "chat ad created",
       `${name} · ${ai?.name ?? app?.name ?? targetId}`,
-      `${viewsPurchased.toLocaleString("en-IN")} views at ${money(cpm)} CPM · weight ${weight}${startsAt ? ` · starts ${startsAt}` : ""}`,
+      `₹${budget.toLocaleString("en-IN")} wallet budget · ₹${viewRate}/1000 views + ₹${clickRate}/click · ${device}${startsAt ? ` · starts ${startsAt}` : ""}`,
     );
   });
 
@@ -1423,21 +1699,30 @@ export async function saveChatAdAction(formData: FormData) {
 export async function toggleChatAdAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const id = String(formData.get("id") ?? "");
+  let problem = "";
   mutateDb((db) => {
     const ad = (db.chatAds ?? []).find((row) => row.id === id);
     if (!ad) return;
+    if (!ad.active) {
+      const terms = chatAdTerms(ad);
+      // An expired campaign cannot be resumed — it needs a top-up or a restart.
+      if (ad.expiredAt || terms.remaining + 1e-9 < terms.viewCost || terms.viewRate <= 0) {
+        problem = "expired";
+        return;
+      }
+    }
     ad.active = !ad.active;
     logAdminAction(
       db,
       admin,
       ad.active ? "chat ad resumed" : "chat ad paused",
       ad.name,
-      `${ad.viewsServed}/${ad.viewsPurchased} views served`,
+      `${ad.viewsServed.toLocaleString("en-IN")} views served · ₹${chatAdTerms(ad).spent.toLocaleString("en-IN")} spent`,
     );
   });
   revalidatePath("/admin/ads");
   revalidatePath("/community");
-  redirect("/admin/ads?saved=campaign");
+  redirect(problem ? `/admin/ads?error=${problem}` : "/admin/ads?saved=campaign");
 }
 
 /** Pause or resume every chat campaign in one click, keeping all counters. */
@@ -1453,7 +1738,9 @@ export async function toggleAllChatAdsAction(formData: FormData) {
         changed += 1;
         continue;
       }
-      if (ad.active || ad.viewsServed >= ad.viewsPurchased) continue;
+      if (ad.active || ad.expiredAt) continue;
+      const terms = chatAdTerms(ad);
+      if (terms.remaining + 1e-9 < terms.viewCost || terms.viewRate <= 0) continue;
       ad.active = true;
       changed += 1;
     }
@@ -1488,20 +1775,47 @@ export async function deleteChatAdAction(formData: FormData) {
 export async function topUpChatAdAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const id = String(formData.get("id") ?? "");
-  const views = Math.min(CHAT_AD_MAX_VIEWS, Math.max(CHAT_AD_MIN_VIEWS, Math.round(Number(formData.get("views") ?? 0) || 0)));
+  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  if (!Number.isFinite(amount) || amount < 1 || amount > CHAT_AD_MAX_BUDGET) redirect("/admin/ads?error=budget");
+  let problem = "";
   mutateDb((db) => {
     const ad = (db.chatAds ?? []).find((row) => row.id === id);
     if (!ad) return;
-    ad.viewsPurchased = Math.min(CHAT_AD_MAX_VIEWS, ad.viewsPurchased + views);
+    const terms = chatAdTerms(ad);
+    const expired = Boolean(ad.expiredAt) || terms.remaining + 1e-9 < terms.viewCost;
+    creditWallet(db, ad.advertiserEmail, ad.company ?? ad.name, amount, `Admin budget for ${ad.name}`, {
+      adId: ad.id,
+      type: "credit",
+    });
+    if (expired) {
+      // Restart at the current (new) rates with this amount as the new budget.
+      const rates = chatAdRates(db);
+      ad.viewRate = rates.viewRate;
+      ad.clickRate = rates.clickRate;
+      ad.cpm = rates.viewRate;
+      ad.budget = amount;
+      ad.spent = 0;
+      ad.spentByDay = {};
+      ad.viewsPurchased = rates.viewRate > 0 ? Math.floor((amount / rates.viewRate) * 1000) : 0;
+      ad.viewsServed = 0;
+      ad.clicks = 0;
+      ad.expiredAt = null;
+      ad.lowBalanceNotifiedAt = null;
+      ad.active = true;
+      logAdminAction(
+        db,
+        admin,
+        "chat ad restarted",
+        ad.name,
+        `New rate ₹${rates.viewRate}/1000 views + ₹${rates.clickRate}/click · budget ₹${amount.toLocaleString("en-IN")}`,
+      );
+      return;
+    }
+    ad.budget = roundAdMoney((Number(ad.budget) || 0) + amount);
     ad.active = true;
-    logAdminAction(
-      db,
-      admin,
-      "chat ad views added",
-      ad.name,
-      `+${views.toLocaleString("en-IN")} views → ${ad.viewsPurchased.toLocaleString("en-IN")} bought`,
-    );
+    logAdminAction(db, admin, "chat ad budget added", ad.name, `+₹${amount.toLocaleString("en-IN")} · same locked rate`);
   });
+  void problem;
   revalidatePath("/admin/ads");
   revalidatePath("/community");
   redirect("/admin/ads?saved=campaign");
@@ -1754,6 +2068,92 @@ export async function saveSettingsAction(formData: FormData) {
   revalidatePath("/");
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
+}
+
+/**
+ * SEO & analytics tags: the canonical domain, search-engine verification and the
+ * tracking ids all live in the settings document, so no key ever needs a code
+ * change or a redeploy.
+ */
+export async function saveSeoAction(formData: FormData) {
+  const admin = await assertAdmin("settings");
+
+  const siteUrlRaw = String(formData.get("siteUrl") ?? "").trim().replace(/\/+$/, "");
+  if (siteUrlRaw && !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(siteUrlRaw)) redirect("/admin/seo?error=siteurl");
+
+  const gtmId = String(formData.get("gtmId") ?? "").trim().toUpperCase();
+  if (gtmId && !/^GTM-[A-Z0-9]{4,12}$/.test(gtmId)) redirect("/admin/seo?error=gtm");
+
+  const ga4Id = String(formData.get("ga4Id") ?? "").trim().toUpperCase();
+  if (ga4Id && !/^(G-[A-Z0-9]{4,20}|UA-\d{4,12}-\d{1,4})$/.test(ga4Id)) redirect("/admin/seo?error=ga4");
+
+  const metaPixelId = String(formData.get("metaPixelId") ?? "").trim();
+  if (metaPixelId && !/^\d{5,25}$/.test(metaPixelId)) redirect("/admin/seo?error=pixel");
+
+  const clarityId = String(formData.get("clarityId") ?? "").trim();
+  if (clarityId && !/^[a-z0-9]{5,32}$/i.test(clarityId)) redirect("/admin/seo?error=clarity");
+
+  const ogImageRaw = String(formData.get("ogImage") ?? "").trim().slice(0, 300);
+  if (ogImageRaw && !ogImageRaw.startsWith("/") && !/^https:\/\//i.test(ogImageRaw)) {
+    redirect("/admin/seo?error=image");
+  }
+
+  const handleRaw = String(formData.get("twitterHandle") ?? "").trim().replace(/^@+/, "").slice(0, 15);
+  if (handleRaw && !/^[A-Za-z0-9_]+$/.test(handleRaw)) redirect("/admin/seo?error=twitter");
+
+  const keywords = String(formData.get("keywords") ?? "")
+    .split(",")
+    .map((word) => word.trim())
+    .filter(Boolean)
+    .slice(0, 30)
+    .map((word) => word.slice(0, 40));
+
+  const previous = getSiteSettings(readDb());
+  const seo = {
+    ...previous.seo,
+    siteUrl: siteUrlRaw || previous.seo.siteUrl,
+    defaultTitle:
+      String(formData.get("defaultTitle") ?? "").trim().slice(0, 120) || previous.seo.defaultTitle,
+    defaultDescription: String(formData.get("defaultDescription") ?? "").trim().slice(0, 320),
+    keywords: keywords.length ? keywords : previous.seo.keywords,
+    ogImage: ogImageRaw || previous.seo.ogImage,
+    twitterHandle: handleRaw ? `@${handleRaw}` : "",
+    indexable: formData.get("indexable") === "on",
+    googleVerification: String(formData.get("googleVerification") ?? "")
+      .replace(/[\s"'<>]/g, "")
+      .slice(0, 120),
+    bingVerification: String(formData.get("bingVerification") ?? "")
+      .replace(/[\s"'<>]/g, "")
+      .slice(0, 120),
+    gtmId,
+    ga4Id,
+    metaPixelId,
+    clarityId,
+  };
+
+  mutateDb((db) => {
+    const current = getSiteSettings(db);
+    db.settings = {
+      ...current,
+      seo,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      "updated",
+      "SEO & analytics",
+      `Domain ${seo.siteUrl}, indexing ${seo.indexable ? "on" : "off"}, GTM ${gtmId || "off"}, GA4 ${
+        ga4Id || "off"
+      }, Pixel ${metaPixelId ? "on" : "off"}, Clarity ${clarityId ? "on" : "off"}`.slice(0, 240),
+    );
+  });
+  revalidatePath("/", "layout");
+  revalidatePath("/admin/seo");
+  revalidatePath("/sitemap.xml");
+  revalidatePath("/robots.txt");
+  redirect("/admin/seo?saved=1");
 }
 
 /* ------------------------------- users ------------------------------- */
@@ -2293,6 +2693,7 @@ export async function addSponsorPlacementAction(formData: FormData) {
   const admin = await assertAdmin("sponsors");
   const slot = String(formData.get("slot") ?? "") as SponsorSlotKey;
   const amount = sponsorAmount(formData);
+  const device = sponsorDevice(formData);
   const startsAt = sponsorStartDay(formData.get("startsAt"));
   const days = Math.max(1, Math.min(SPONSOR_MAX_DAYS, Math.round(Number(formData.get("days") ?? 30) || 30)));
   const until = bookingEndDate(startsAt, days);
@@ -2336,8 +2737,9 @@ export async function addSponsorPlacementAction(formData: FormData) {
     // The slot is exclusive. Updating the same booking is fine; taking a slot
     // that another advertiser already paid for is not.
     if (!existing) {
-      const conflict = slotConflicts(db, target.targetType, listKey, slot, startsAt, days);
-      if (conflict.length) {
+      // Up to 3 bookings share one slot; reject only when every seat is taken.
+      const seat = slotSeatInfo(db, target.targetType, listKey, slot, startsAt, days);
+      if (seat.full) {
         problem = "slot_booked";
         return;
       }
@@ -2346,12 +2748,14 @@ export async function addSponsorPlacementAction(formData: FormData) {
       existing.targetName = target.targetName;
       existing.targetSlug = target.targetSlug;
       existing.amount = amount;
+      existing.priceLocked = existing.priceLocked ?? amount;
       existing.startsAt = startsAt;
       existing.days = days;
       existing.until = until;
+      existing.device = device;
       existing.note = note;
       existing.active = true;
-      logAdminAction(db, admin, "sponsor placement updated", `${target.targetName} · ${slot}`, `List ${listKey} · ${money(amount)}`);
+      logAdminAction(db, admin, "sponsor placement updated", `${target.targetName} · ${slot}`, `List ${listKey} · ${money(amount)} · ${device}`);
     } else {
       db.sponsorPlacements.unshift({
         id: uid("sp"),
@@ -2359,6 +2763,8 @@ export async function addSponsorPlacementAction(formData: FormData) {
         listKey,
         slot,
         amount,
+        priceLocked: amount,
+        device,
         until,
         startsAt,
         days,
@@ -2369,7 +2775,7 @@ export async function addSponsorPlacementAction(formData: FormData) {
         reportToken: uid("sprpt"),
         createdAt: new Date().toISOString(),
       });
-      logAdminAction(db, admin, "sponsor placement added", `${target.targetName} · ${slot}`, `List ${listKey} · ${money(amount)}`);
+      logAdminAction(db, admin, "sponsor placement added", `${target.targetName} · ${slot}`, `List ${listKey} · ${money(amount)} · ${device} · price locked`);
     }
   });
 
@@ -2431,14 +2837,49 @@ export async function setSponsorsEnabledAction(formData: FormData) {
       admin,
       enabled ? "sponsors enabled" : "sponsors paused",
       "Sponsor system",
-      enabled ? "Every live placement and chat card can render again" : "All paid placements and chat cards hidden site-wide",
+      enabled
+        ? "Every live placement, chat campaign and house ad can render again"
+        : "One-click pause: all paid ads, house ads, community house text and the paid AI picks shelf are hidden; bookings, counters, wallets and reports stay intact",
     );
   });
   revalidatePath("/");
   revalidatePath("/community");
   revalidatePath("/admin/sponsors");
   revalidatePath("/admin/ads");
-  redirect("/admin/sponsors?saved=master");
+  // The same switch is shown on both admin pages; return to the one that sent it.
+  const back = String(formData.get("back") ?? "") === "ads" ? "/admin/ads" : "/admin/sponsors";
+  redirect(`${back}?saved=master`);
+}
+
+/**
+ * Pause or resume new self-serve list bookings. This never touches live rows:
+ * an already booked placement keeps serving until its last day, and chat
+ * campaigns stay on sale either way.
+ */
+export async function setSlotBookingOpenAction(formData: FormData) {
+  const admin = await assertAdmin("sponsors");
+  const open = formData.get("open") === "on";
+  mutateDb((db) => {
+    const settings = getSiteSettings(db);
+    db.settings = {
+      ...settings,
+      slotBookingOpen: open,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.name,
+    };
+    logAdminAction(
+      db,
+      admin,
+      open ? "slot bookings opened" : "slot bookings paused",
+      "Sponsor bookings",
+      open
+        ? "New list placements can be booked again"
+        : "New list placements paused · live rows keep serving · chat campaigns stay open",
+    );
+  });
+  revalidatePath("/sponsor");
+  revalidatePath("/admin/sponsors");
+  redirect("/admin/sponsors?saved=bookings");
 }
 
 /** Pause or resume every list placement in one click. */
@@ -2512,7 +2953,9 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
   const body = String(formData.get("body") ?? "").trim().slice(0, 160);
   const ctaLabel = String(formData.get("ctaLabel") ?? "").trim().slice(0, 24) || "Learn more";
   const rawUrl = String(formData.get("url") ?? "").trim();
-  const viewsPurchased = Math.round(Number(formData.get("viewsPurchased") ?? 0));
+  const device = sponsorDevice(formData);
+  const budget = Math.round(Number(formData.get("budget") ?? 0));
+  const dailyCap = Math.round(Number(formData.get("dailyCap") ?? 0));
   const requestedDays = Math.round(Number(formData.get("days") ?? 0));
 
   if (company.length < 2) return { ok: false, error: "Please enter your company or product name." };
@@ -2530,6 +2973,20 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
 
   // Another instance may have just saved a price or a booking; read the latest document.
   const db = await refreshDb(2000);
+  const bookingSettings = getSiteSettings(db);
+  if (kind === "placement" && !bookingSettings.slotBookingOpen) {
+    return {
+      ok: false,
+      error:
+        "New list placements are paused right now. Live placements keep running. Chat campaigns have their own switch — pick Community chat if chat booking is open.",
+    };
+  }
+  if (kind === "chat" && !bookingSettings.chatAdsBookingOpen) {
+    return {
+      ok: false,
+      error: "New chat campaigns are paused right now. Live campaigns keep running at their locked rates. List placements have their own switch.",
+    };
+  }
   const target = sponsoredTarget(db, String(formData.get("target") ?? ""));
   if (!target) return { ok: false, error: "Please choose the AI, app or software you want to promote." };
 
@@ -2537,7 +2994,9 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
   let slot: SponsorSlotKey = "list5";
   let days = 30;
   let price = 0;
-  let cpm = 0;
+  let viewRate = 0;
+  let clickRate = 0;
+  let viewsPurchased = 0;
   let until: string | null = null;
 
   if (kind === "placement") {
@@ -2558,14 +3017,15 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
         };
       }
     }
-    // A position belongs to one advertiser at a time. Never sell a booked slot twice.
-    const conflict = slotConflicts(db, target.targetType, listKey, slot, startsAt, days);
-    if (conflict.length) {
+    // A slot holds up to 3 bookings at once. Sell only when a seat is free.
+    const seat = slotSeatInfo(db, target.targetType, listKey, slot, startsAt, days);
+    if (seat.full) {
+      const conflict = slotConflicts(db, target.targetType, listKey, slot, startsAt, days);
       const busyUntil = conflict.map((row) => row.until).filter((value): value is string => Boolean(value)).sort().pop();
       const free = firstFreeSlot(db, target.targetType, listKey, startsAt, days, slot);
       return {
         ok: false,
-        error: `That position is already booked${busyUntil ? ` until ${busyUntil}` : ""}. ${
+        error: `This position is full right now (${seat.capacity}/${seat.capacity} seats booked${busyUntil ? `, last until ${busyUntil}` : ""}). ${
           free ? `The next free position in this list is ${slotMeta(free)?.short ?? free}.` : "Try another list."
         }`,
       };
@@ -2573,21 +3033,30 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
     price = sponsorQuote(db, slot, listKey);
     until = bookingEndDate(startsAt, days);
   } else {
-    if (!Number.isFinite(viewsPurchased) || viewsPurchased < CHAT_AD_MIN_VIEWS || viewsPurchased > CHAT_AD_MAX_VIEWS) {
-      return { ok: false, error: `Views bought must be between ${CHAT_AD_MIN_VIEWS} and ${CHAT_AD_MAX_VIEWS.toLocaleString("en-IN")}.` };
+    const rates = chatAdRates(db);
+    if (rates.viewRate <= 0) return { ok: false, error: "Chat campaign pricing is not set yet. Please contact us." };
+    if (!Number.isFinite(budget) || budget < rates.minBudget || budget > CHAT_AD_MAX_BUDGET) {
+      return { ok: false, error: `Budget must be at least ₹${rates.minBudget.toLocaleString("en-IN")} and at most ₹${CHAT_AD_MAX_BUDGET.toLocaleString("en-IN")}.` };
     }
-    cpm = chatAdCpm(db);
-    if (cpm <= 0) return { ok: false, error: "Chat campaign pricing is not set yet. Please contact us." };
+    if (!Number.isFinite(dailyCap) || dailyCap < 0 || dailyCap > 100000000) {
+      return { ok: false, error: "Daily cap must be 0 (off) or a valid rupee amount." };
+    }
+    // Rates are locked into this request: later rate changes only touch new bookings.
+    viewRate = rates.viewRate;
+    clickRate = rates.clickRate;
+    viewsPurchased = viewRate > 0 ? Math.floor((budget / viewRate) * 1000) : 0;
     days = requestedDays > 0 ? Math.min(SPONSOR_MAX_DAYS, requestedDays) : 0;
     until = days > 0 ? bookingEndDate(startsAt, days) : null;
-    price = chatAdPrice(cpm, viewsPurchased);
+    price = budget;
   }
 
   if (price <= 0) return { ok: false, error: "That booking has no payable price yet. Please contact us." };
 
   const quoteSettings = getSiteSettings(db);
   const quoteRate = inrPerUsd(quoteSettings.appearance);
-  const quoteCurrency = quoteSettings.appearance.currency;
+  const country = await requestCountry();
+  const wantedCurrency = String(formData.get("currency") ?? "");
+  const quoteCurrency = displayCurrency(country, wantedCurrency);
   const online = onlinePaymentsEnabled(quoteSettings.payments);
   const existingRows = db.sponsorRequests ?? [];
   const duplicate = existingRows.find(
@@ -2596,7 +3065,7 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       row.email.toLowerCase() === email.toLowerCase() &&
       row.targetId === target.targetId &&
       (row.kind ?? "placement") === kind &&
-      (kind === "chat" ? (row.viewsPurchased ?? 0) === viewsPurchased : row.slot === slot && row.listKey === listKey),
+      (kind === "chat" ? Math.round(row.budget ?? row.price ?? 0) === budget && (row.topUpAdId ?? "") === "" : row.slot === slot && row.listKey === listKey),
   );
   if (duplicate) {
     const openPayment = (db.payments ?? []).find(
@@ -2610,7 +3079,6 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
     };
   }
 
-  const country = await requestCountry();
   const paymentId = uid("pay");
   const manageToken = uid("sprmg");
   let createdPaymentId: string | null = null;
@@ -2638,8 +3106,9 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       startsAt,
       days,
       until,
+      device,
       ...(kind === "chat"
-        ? { headline, body, ctaLabel, url: rawUrl, viewsPurchased, cpm, weight: 1 }
+        ? { headline, body, ctaLabel, url: rawUrl, viewsPurchased, cpm: viewRate, viewRate, clickRate, budget, dailyCap, weight: 1 }
         : {}),
     };
     draft.sponsorRequests.unshift(request);
@@ -2658,8 +3127,8 @@ export async function submitSponsorRequestAction(_prev: ActionState, formData: F
       title: `New self-serve booking: ${company}`,
       body:
         kind === "chat"
-          ? `${contactName} booked ${viewsPurchased.toLocaleString("en-IN")} chat views for ${target.targetName} — ${money(price, quoteCurrency, quoteRate)}.`
-          : `${contactName} booked ${target.targetName} at ${slotMeta(slot)?.short ?? slot} — ${money(price, quoteCurrency, quoteRate)}.`,
+          ? `${contactName} booked ₹${budget.toLocaleString("en-IN")} chat budget for ${target.targetName} at ₹${viewRate.toLocaleString("en-IN")}/1000 views + ₹${clickRate.toLocaleString("en-IN")}/click — ${money(price, quoteCurrency, quoteRate)}.`
+          : `${contactName} booked ${target.targetName} at ${slotMeta(slot)?.short ?? slot} (${device}) — ${money(price, quoteCurrency, quoteRate)}.`,
       href: online ? "/admin/payments" : "/admin/sponsors",
       kind: "system",
       audience: "staff",
@@ -2703,7 +3172,11 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
   if (request.status === "rejected") redirect(`${back}?error=rejected`);
   // A running campaign can still be corrected (wrong tool, position or creative);
   // only a finished / expired one is closed. The price is frozen once paid.
-  if ((chatAd && chatAd.viewsServed >= chatAd.viewsPurchased) || (placement && sponsorEnded(placement.until))) {
+  const chatTerms = chatAd ? chatAdTerms(chatAd) : null;
+  if (
+    (chatAd && (chatAd.expiredAt || chatTerms!.remaining + 1e-9 < chatTerms!.viewCost)) ||
+    (placement && sponsorEnded(placement.until))
+  ) {
     redirect(`${back}?error=live`);
   }
 
@@ -2711,6 +3184,8 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
   if (!target) redirect(`${back}?error=target`);
   const startsAt = sponsorStartDay(formData.get("startsAt"));
   const paid = request.paymentStatus === "paid";
+  const device = sponsorDevice(formData);
+  let budget = Math.max(0, Math.round(request.budget ?? request.price ?? 0));
   let price = request.price;
   let listKey = request.listKey;
   let slot = request.slot;
@@ -2734,16 +3209,8 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
       const ai = db.ai.find((row) => row.id === target!.targetId);
       if (ai && ai.category !== listKey) redirect(`${back}?error=category`);
     }
-    const conflict = slotConflicts(
-      db,
-      target!.targetType,
-      listKey,
-      slot,
-      startsAt,
-      days,
-      placement?.id ?? null,
-    );
-    if (conflict.length) redirect(`${back}?error=slot`);
+    const seat = slotSeatInfo(db, target!.targetType, listKey, slot, startsAt, days, placement?.id ?? null);
+    if (seat.full) redirect(`${back}?error=slot`);
     if (!paid) price = sponsorQuote(db, slot, listKey);
     until = bookingEndDate(startsAt, days);
   } else {
@@ -2754,12 +3221,14 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
     if (headline.length < 4 || body.length < 4) redirect(`${back}?error=creative`);
     if (url && !/^https?:\/\//i.test(url)) redirect(`${back}?error=url`);
     if (!paid) {
-      const nextViews = Math.round(Number(formData.get("viewsPurchased") ?? viewsPurchased));
-      if (!Number.isFinite(nextViews) || nextViews < CHAT_AD_MIN_VIEWS || nextViews > CHAT_AD_MAX_VIEWS) {
-        redirect(`${back}?error=views`);
+      const nextBudget = Math.round(Number(formData.get("budget") ?? budget));
+      const minBudget = chatAdMinBudget(db);
+      if (!Number.isFinite(nextBudget) || nextBudget < minBudget || nextBudget > CHAT_AD_MAX_BUDGET) {
+        redirect(`${back}?error=budget`);
       }
-      viewsPurchased = nextViews;
-      price = chatAdPrice(cpm, viewsPurchased);
+      budget = nextBudget;
+      viewsPurchased = cpm > 0 ? Math.floor((budget / cpm) * 1000) : 0;
+      price = budget;
     }
     const requestedDays = Math.round(Number(formData.get("days") ?? 0));
     days = requestedDays > 0 ? Math.min(SPONSOR_MAX_DAYS, requestedDays) : 0;
@@ -2783,6 +3252,8 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
       url,
       viewsPurchased,
       cpm,
+      device,
+      ...(kind === "chat" ? { budget, viewRate: request.viewRate ?? cpm, clickRate: request.clickRate ?? 0 } : {}),
       note: `${row.note ? `${row.note} · ` : ""}Advertiser edited ${new Date().toISOString().slice(0, 10)}`,
     });
     if (!paid) {
@@ -2804,9 +3275,13 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
         startsAt,
         days,
         until,
+        device,
         active: true,
       });
-      if (!paid) booked.amount = price;
+      if (!paid) {
+        booked.amount = price;
+        booked.priceLocked = price;
+      }
     }
     const campaign = (draft.chatAds ?? []).find((item) => item.id === row.chatAdId);
     if (campaign) {
@@ -2818,10 +3293,14 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
         url: url || campaign.url,
         startsAt,
         until,
-        viewsPurchased,
-        cpm,
+        device,
         active: true,
       });
+      if (!paid) {
+        campaign.budget = budget;
+        campaign.spent = 0;
+        campaign.expiredAt = null;
+      }
     }
     pushNotification(draft, {
       title: `Booking changed: ${row.company}`,
@@ -2837,6 +3316,91 @@ export async function updateSponsorBookingAction(formData: FormData): Promise<vo
   revalidatePath("/admin/ads");
   revalidatePath("/");
   redirect(`${back}?saved=1`);
+}
+
+/**
+ * Advertiser adds funds to a chat campaign from the manage page. Before expiry
+ * the same locked rates continue; after expiry the paid amount restarts the
+ * campaign as a new booking at the current (new) rates.
+ */
+export async function requestChatTopUpAction(formData: FormData): Promise<void> {
+  const token = String(formData.get("token") ?? "").trim();
+  const back = sponsorManagePath(token);
+  const amount = Math.round(Number(formData.get("amount") ?? 0));
+  await refreshDb(0);
+  const db = readDb();
+  const request = (db.sponsorRequests ?? []).find((row) => row.manageToken === token);
+  if (!request || request.kind !== "chat") redirect("/sponsor?error=manage");
+  const chatAd = request!.chatAdId ? (db.chatAds ?? []).find((row) => row.id === request!.chatAdId) : undefined;
+  if (!chatAd) redirect(`${back}?error=live`);
+  if (!Number.isFinite(amount) || amount < 1 || amount > CHAT_AD_MAX_BUDGET) redirect(`${back}?error=budget`);
+  const settings = getSiteSettings(db);
+  const country = await requestCountry();
+  const online = onlinePaymentsEnabled(settings.payments);
+  const paymentId = uid("pay");
+  const now = new Date().toISOString();
+  let createdPaymentId: string | null = null;
+  mutateDb((draft) => {
+    if (!Array.isArray(draft.sponsorRequests)) draft.sponsorRequests = [];
+    const ad = (draft.chatAds ?? []).find((row) => row.id === chatAd!.id);
+    if (!ad) return;
+    const topUp = {
+      id: uid("spr"),
+      company: ad.company ?? request!.company,
+      contactName: request!.contactName,
+      email: request!.email,
+      website: request!.website,
+      targetType: ad.targetType,
+      targetId: ad.targetId,
+      targetName: ad.targetName,
+      targetSlug: ad.targetSlug,
+      listKey: "chat",
+      slot: "list5" as SponsorSlotKey,
+      price: amount,
+      message: `Budget top-up for ${ad.name}`,
+      status: "pending" as const,
+      createdAt: now,
+      reviewedAt: null,
+      reviewedBy: null,
+      paymentStatus: "unpaid" as const,
+      kind: "chat" as const,
+      headline: ad.headline,
+      body: ad.body,
+      ctaLabel: ad.ctaLabel,
+      url: ad.url,
+      budget: amount,
+      viewRate: ad.viewRate ?? ad.cpm,
+      clickRate: ad.clickRate ?? 0,
+      viewsPurchased: 0,
+      cpm: ad.viewRate ?? ad.cpm,
+      topUpAdId: ad.id,
+      device: ad.device ?? "all",
+      dailyCap: ad.dailyCap ?? 0,
+      startsAt: null,
+      days: 0,
+      until: null,
+    };
+    draft.sponsorRequests.unshift(topUp);
+    const payment = openPaymentForRequest(draft, topUp, {
+      id: paymentId,
+      site: getSiteSettings(draft).siteName,
+      country,
+      provider: online ? "razorpay" : "cashfree",
+    });
+    createdPaymentId = payment?.id ?? null;
+    pushNotification(draft, {
+      title: `Chat budget added: ${topUp.company}`,
+      body: `${topUp.contactName} added ₹${amount.toLocaleString("en-IN")} to ${ad.name}.`,
+      href: "/admin/ads",
+      kind: "system",
+      audience: "staff",
+    });
+  });
+  await flushPendingWrites();
+  revalidatePath(back);
+  revalidatePath("/admin/ads");
+  if (createdPaymentId) redirect(`/checkout/${createdPaymentId}`);
+  redirect(`${back}?error=payment`);
 }
 
 /* --------------------------- payment controls --------------------------- */
@@ -3161,7 +3725,7 @@ export async function reviewSponsorRequestAction(formData: FormData) {
       admin,
       decision === "approve" ? "sponsorship approved" : "sponsorship rejected",
       `${request.company} · ${request.targetName}`,
-      `${request.kind === "chat" ? `${request.viewsPurchased ?? 0} chat views` : request.slot} · ${money(request.price)}${note ? ` · ${note}` : ""}`,
+      `${request.kind === "chat" ? `chat budget ${money(request.budget ?? request.price)}` : request.slot} · ${money(request.price)}${note ? ` · ${note}` : ""}`,
     );
   });
   revalidatePath("/admin/sponsors");

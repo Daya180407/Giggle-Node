@@ -1,5 +1,6 @@
 import { getCategories } from "./categories";
 import { DEFAULT_INR_PER_USD, formatConvertedMoney } from "./currency";
+import { getSiteSettings } from "./settings";
 import type { Ai, DB, SponsorPlacement, SponsorSlotKey } from "./types";
 
 /**
@@ -218,10 +219,16 @@ export function isPlacementLive(placement: SponsorPlacement, now = Date.now()): 
   return !sponsorEnded(placement.until, now);
 }
 
+/** How many bookings may share one slot at the same time (admin setting, 1–3). */
+export function slotCapacity(db: DB): number {
+  const value = Math.round(Number(getSiteSettings(db).adSeatsPerSlot));
+  return Number.isFinite(value) ? Math.min(3, Math.max(1, value)) : 3;
+}
+
 /**
  * Bookings that overlap a requested window on the exact same list and slot.
- * A slot is exclusive: one advertiser at a time, so the public form can honestly
- * say "booked until" and offer the next free position instead of selling twice.
+ * A slot can carry up to `slotCapacity` bookings at once; it is full only when
+ * that many are live at the same time.
  */
 export function slotConflicts(
   db: DB,
@@ -250,11 +257,39 @@ export type SlotAvailability = {
   short: string;
   position: number;
   price: number;
+  /** true only when every seat is taken */
   booked: boolean;
+  /** how many bookings fit in this slot (1–3) */
+  seats: number;
+  /** how many seats are still free */
+  left: number;
   /** last blocked day; null means open-ended when booked */
   bookedUntil: string | null;
   bookedBy: string | null;
 };
+
+export type SlotSeatInfo = {
+  capacity: number;
+  taken: number;
+  left: number;
+  full: boolean;
+};
+
+/** Seat state for one slot window: how many seats exist, are used, and are left. */
+export function slotSeatInfo(
+  db: DB,
+  targetType: SponsorPlacement["targetType"],
+  listKey: string,
+  slot: SponsorSlotKey,
+  startDate: string,
+  days: number,
+  excludeId?: string | null,
+): SlotSeatInfo {
+  const capacity = slotCapacity(db);
+  const taken = slotConflicts(db, targetType, listKey, slot, startDate, days, excludeId).length;
+  const left = Math.max(0, capacity - taken);
+  return { capacity, taken, left, full: left <= 0 };
+}
 
 /** Availability + price for every slot of one list. */
 export function slotAvailability(
@@ -265,16 +300,20 @@ export function slotAvailability(
   days = 30,
   excludeId?: string | null,
 ): SlotAvailability[] {
+  const seats = slotCapacity(db);
   return sponsorSlotsFor(targetType, listKey).map((slot) => {
     const conflicts = slotConflicts(db, targetType, listKey, slot.key, startDate, days, excludeId);
     const ends = conflicts.map((row) => row.until).filter((value): value is string => Boolean(value)).sort();
     const openEnded = conflicts.some((row) => !row.until);
+    const left = Math.max(0, seats - conflicts.length);
     return {
       key: slot.key,
       short: slot.short,
       position: slot.position,
       price: sponsorQuote(db, slot.key, listKey),
-      booked: conflicts.length > 0,
+      booked: left <= 0,
+      seats,
+      left,
       bookedUntil: openEnded ? null : ends.length ? ends[ends.length - 1] : null,
       bookedBy: conflicts[0]?.targetName ?? null,
     };
@@ -303,7 +342,10 @@ export function firstFreeSlot(
  * Flat availability map for the public form. Keys are `listKey:slotKey` so the
  * client can mark every booked position while the advertiser switches lists.
  */
-export type SlotAvailabilityMap = Record<string, { booked: boolean; until: string | null; by: string | null }>;
+export type SlotAvailabilityMap = Record<
+  string,
+  { booked: boolean; until: string | null; by: string | null; seats?: number; left?: number }
+>;
 
 export function sponsorSlotAvailabilityMap(
   db: DB,
@@ -321,7 +363,13 @@ export function sponsorSlotAvailabilityMap(
   ];
   for (const list of lists) {
     for (const row of slotAvailability(db, list.targetType, list.listKey, startDate, days, excludeId)) {
-      map[`${list.listKey}:${row.key}`] = { booked: row.booked, until: row.bookedUntil, by: row.bookedBy };
+      map[`${list.listKey}:${row.key}`] = {
+        booked: row.booked,
+        until: row.bookedUntil,
+        by: row.bookedBy,
+        seats: row.seats,
+        left: row.left,
+      };
     }
   }
   return map;
@@ -479,6 +527,54 @@ export type PlacedItem<T> = {
   /** set when this row is a paid insertion rather than a ranked row */
   sponsor: { id: string; slot: SponsorSlotKey; amount: number; until: string | null } | null;
 };
+
+/** One paid slot in a list: a single rendered row that rotates its up-to-3 ads. */
+export type PlacedGroup<T> = {
+  item: T;
+  sponsor: {
+    position: number;
+    slot: SponsorSlotKey;
+    ads: { id: string; item: T; placement: SponsorPlacement }[];
+  } | null;
+};
+
+/**
+ * Like insertSponsors, but bookings that share a slot collapse into ONE row with
+ * up to 3 ads inside it. The row keeps a fixed height and rotates its content.
+ */
+export function insertSponsorGroups<T>(
+  items: T[],
+  sponsored: { position: number; item: T; placement: SponsorPlacement }[],
+): PlacedGroup<T>[] {
+  const rows: PlacedGroup<T>[] = [];
+  type GroupAd = { id: string; item: T; placement: SponsorPlacement };
+  const grouped = new Map<number, { position: number; slot: SponsorSlotKey; ads: GroupAd[] }>();
+  for (const row of [...sponsored].sort((a, b) => a.position - b.position)) {
+    const existing = grouped.get(row.position);
+    if (existing) {
+      existing.ads.push({ id: row.placement.id, item: row.item, placement: row.placement });
+    } else {
+      grouped.set(row.position, {
+        position: row.position,
+        slot: row.placement.slot,
+        ads: [{ id: row.placement.id, item: row.item, placement: row.placement }],
+      });
+    }
+  }
+  const pending = [...grouped.values()].sort((a, b) => a.position - b.position);
+  items.forEach((item, index) => {
+    rows.push({ item, sponsor: null });
+    const rank = index + 1;
+    while (pending.length && pending[0].position <= rank) {
+      const next = pending.shift()!;
+      rows.push({ item: next.ads[0].item, sponsor: next });
+    }
+  });
+  for (const next of pending) {
+    rows.push({ item: next.ads[0].item, sponsor: next });
+  }
+  return rows;
+}
 
 /**
  * Inserts sponsored rows after the requested card position without touching the

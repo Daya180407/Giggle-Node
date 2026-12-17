@@ -1,9 +1,15 @@
 import Link from "next/link";
 import {
   cancelPaidCampaignAction,
+  creditAdWalletAction,
   deleteChatAdAction,
+  restartChatAdAction,
   reviewSponsorRequestAction,
-  saveChatAdCpmAction,
+  saveAdControlsAction,
+  saveChatAdRatesAction,
+  setChatAdsBookingOpenAction,
+  setSlotBookingOpenAction,
+  setSponsorsEnabledAction,
   toggleAllChatAdsAction,
   toggleChatAdAction,
   topUpChatAdAction,
@@ -14,17 +20,25 @@ import { AiLogo } from "@/components/ui";
 import {
   chatAdAnalytics,
   chatAdBookedValue,
+  chatAdClickRate,
   chatAdCpm,
   chatAdCreative,
+  chatAdDailyCap,
   chatAdDeliveredValue,
+  chatAdLowBalance,
+  chatAdMinBudget,
   chatAdProgress,
+  chatAdRates,
   chatAdReportPath,
   chatAdScheduled,
   chatAdStatus,
+  chatAdTerms,
   chatAdViewsLeft,
   chatAdWeight,
   chatAdsSummary,
+  normalizeDevice,
   placementInsights,
+  walletBalance,
 } from "@/lib/ads";
 import { categoryName, getCategories } from "@/lib/categories";
 import { exchangeRateLabel, inrPerUsd } from "@/lib/currency";
@@ -53,6 +67,15 @@ const ERRORS: Record<string, string> = {
   cpm: "Enter a CPM between 0 and 100,000.",
   url: "The destination URL must start with http:// or https://.",
   target: "Pick the AI, app or software you want to promote.",
+  budget: "Enter a valid budget (at or above the minimum).",
+  viewrate: "View rate must be between 0 and 100000.",
+  clickrate: "Click rate must be between 0 and 100000.",
+  minbudget: "Minimum budget must be at least 1.",
+  dailycap: "Daily cap must be 0 or a positive rupee amount.",
+  expired: "This campaign has expired. Add budget (restart at the new rate) or restart it; it cannot simply be resumed.",
+  wallet: "Enter a valid advertiser email and a non-zero amount.",
+  live: "Only an expired campaign can be restarted.",
+  notfound: "That campaign was not found.",
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -76,7 +99,13 @@ export default async function AdminAdsPage({
   const rate = inrPerUsd(settings.appearance);
   const symbol = "₹";
   const cpm = chatAdCpm(db);
+  const clickRate = chatAdClickRate(db);
+  const minBudget = chatAdMinBudget(db);
+  const dailyCap = chatAdDailyCap(db);
+  const chatRates = chatAdRates(db);
   const summary = chatAdsSummary(db);
+  const wallets = [...(db.adWallets ?? [])].sort((a, b) => b.balance - a.balance);
+  const walletLedger = [...(db.adWalletLedger ?? [])].slice(0, 12);
   const ads = [...(db.chatAds ?? [])].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   const savedAd = saved && saved !== "cpm" && saved !== "campaign" ? ads.find((ad) => ad.id === saved) : undefined;
   const selfServeRequests = (db.sponsorRequests ?? [])
@@ -191,6 +220,145 @@ export default async function AdminAdsPage({
         </div>
       </div>
 
+      {/* One-click ads master switch */}
+      <section
+        className={`card p-4 ${settings.sponsorsEnabled ? "border-emerald-200" : "border-rose-200 bg-rose-50/40"}`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold">Ads master switch — one click</h3>
+            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted">
+              Pause hides every paid placement, every chat campaign, all house ads (including the community house text) and
+              the home “Paid AI picks” shelf. Bookings, counters, wallets and reports stay safe. Resume puts the same ads
+              back.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`chip ${settings.sponsorsEnabled ? "bg-emerald-50 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+              {settings.sponsorsEnabled ? "Ads On" : "Ads Paused"}
+            </span>
+            <form action={setSponsorsEnabledAction}>
+              <input type="hidden" name="back" value="ads" />
+              <button
+                name="enabled"
+                value={settings.sponsorsEnabled ? "off" : "on"}
+                className={`btn !py-2 text-xs ${settings.sponsorsEnabled ? "!bg-rose-600 !text-white" : "btn-primary"}`}
+              >
+                {settings.sponsorsEnabled ? "Pause all ads" : "Resume ads"}
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      {/* Two separate booking switches */}
+      <section className="grid gap-3 lg:grid-cols-2">
+        <div className="card p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold">Banner &amp; list booking</h3>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Off stops new list placements only. Running placements keep serving at their locked price.
+              </p>
+            </div>
+            <span className={`chip ${settings.slotBookingOpen ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+              {settings.slotBookingOpen ? "Open" : "Paused"}
+            </span>
+          </div>
+          <form action={setSlotBookingOpenAction} className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="flex flex-1 cursor-pointer items-center gap-2 text-[12px] font-semibold text-ink">
+              <input type="checkbox" name="open" defaultChecked={settings.slotBookingOpen} className="h-4 w-4 accent-indigo-600" />
+              Accept new banner / list bookings
+            </label>
+            <button className="btn btn-primary !py-1.5 text-xs">Save</button>
+          </form>
+        </div>
+        <div className="card p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold">Chat ads booking</h3>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Separate switch: off stops new chat campaigns only. Running chat campaigns keep going at their locked rates.
+              </p>
+            </div>
+            <span className={`chip ${settings.chatAdsBookingOpen ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+              {settings.chatAdsBookingOpen ? "Open" : "Paused"}
+            </span>
+          </div>
+          <form action={setChatAdsBookingOpenAction} className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="flex flex-1 cursor-pointer items-center gap-2 text-[12px] font-semibold text-ink">
+              <input type="checkbox" name="open" defaultChecked={settings.chatAdsBookingOpen} className="h-4 w-4 accent-indigo-600" />
+              Accept new chat campaigns
+            </label>
+            <button className="btn btn-primary !py-1.5 text-xs">Save</button>
+          </form>
+        </div>
+      </section>
+
+      {/* Slot controls + chat rates */}
+      <section className="grid gap-3 lg:grid-cols-2">
+        <div className="card p-4">
+          <h3 className="text-sm font-bold">Rotation &amp; slots</h3>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+            Up to 3 bookings share one slot; each ad stays for the set seconds, then the next swaps in (plain swap, no
+            sliding). One ad stays static. Click guard counts one click per visitor per ad per day and ignores your own ad.
+          </p>
+          <form action={saveAdControlsAction} className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div>
+              <label className="label !text-[10px]" htmlFor="adSeatsPerSlot">
+                Seats per slot (1–3)
+              </label>
+              <input id="adSeatsPerSlot" name="adSeatsPerSlot" type="number" min={1} max={3} defaultValue={settings.adSeatsPerSlot} className="field !py-1.5 text-xs" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="adRotationSeconds">
+                Rotation seconds (1–30)
+              </label>
+              <input id="adRotationSeconds" name="adRotationSeconds" type="number" min={1} max={30} defaultValue={settings.adRotationSeconds} className="field !py-1.5 text-xs" />
+            </div>
+            <label className="flex items-end gap-2 pb-2 text-[11px] font-semibold text-ink">
+              <input type="checkbox" name="adClickGuard" defaultChecked={settings.adClickGuard} className="h-4 w-4 accent-indigo-600" />
+              Click guard on
+            </label>
+            <button className="btn btn-primary !py-2 text-xs sm:col-span-3">Save ad controls</button>
+          </form>
+        </div>
+        <div className="card p-4">
+          <h3 className="text-sm font-bold">Chat rates</h3>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+            Separate rates for views and clicks, plus the minimum budget and an optional daily cap. New rates apply only
+            to new bookings; running campaigns keep their locked rates. 0 view rate = chat ads do not run.
+          </p>
+          <form action={saveChatAdRatesAction} className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className="label !text-[10px]" htmlFor="viewRate">
+                View rate (₹ per 1000 views)
+              </label>
+              <input id="viewRate" name="viewRate" type="number" min={0} max={100000} defaultValue={cpm} className="field !py-1.5 text-xs" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="clickRate">
+                Click rate (₹ per click)
+              </label>
+              <input id="clickRate" name="clickRate" type="number" min={0} max={100000} defaultValue={clickRate} className="field !py-1.5 text-xs" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="minBudget">
+                Minimum budget (₹)
+              </label>
+              <input id="minBudget" name="minBudget" type="number" min={1} max={10000000} defaultValue={minBudget} className="field !py-1.5 text-xs" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="dailyCap">
+                Default daily cap (₹, 0 = off)
+              </label>
+              <input id="dailyCap" name="dailyCap" type="number" min={0} max={100000000} defaultValue={dailyCap} className="field !py-1.5 text-xs" />
+            </div>
+            <button className="btn btn-primary !py-2 text-xs sm:col-span-2">Save chat rates</button>
+          </form>
+        </div>
+      </section>
+
       {saved === "cancelled" ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
           Campaign cancelled. The refund was recorded and the advertiser email is queued; any queued refund waits in the
@@ -207,7 +375,21 @@ export default async function AdminAdsPage({
         </div>
       ) : saved ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
-          {saved === "cpm" ? "Default chat CPM saved." : "Campaign updated."}
+          {saved === "cpm"
+            ? "Default chat view rate saved."
+            : saved === "rates"
+              ? "Chat rates saved. New rates apply only to new bookings; running campaigns keep their locked rates."
+              : saved === "controls"
+                ? "Ad controls saved: seats per slot, rotation seconds and click guard."
+                : saved === "wallet"
+                  ? "Ad Credits wallet updated."
+                  : saved === "restart"
+                    ? "Campaign restarted at the current rates using the wallet balance."
+                    : saved === "master"
+                      ? "Ads switch saved."
+                      : saved === "bookings"
+                        ? "Booking switch saved. Live ads keep running."
+                        : "Campaign updated."}
         </div>
       ) : null}
 
@@ -219,8 +401,8 @@ export default async function AdminAdsPage({
 
       {summary.lowBalance ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
-          {summary.lowBalance} live campaign{summary.lowBalance === 1 ? " has" : "s have"} delivered 90% or more of
-          their bought views. Top up the budget below, or pause the card until the next booking.
+          {summary.lowBalance} live campaign{summary.lowBalance === 1 ? " has" : "s have"} 20% or less of their budget
+          left. Add funds before the budget reaches zero to keep the locked rate, or pause the card.
         </div>
       ) : null}
 
@@ -332,40 +514,34 @@ export default async function AdminAdsPage({
             Payment is collected manually. The view budget is enforced by the site, not by an honour system.
           </p>
           <div className="mt-3">
-            <ChatAdForm ais={aisForForm} apps={appsForForm} defaultCpm={cpm} rate={rate} />
+            <ChatAdForm
+              ais={aisForForm}
+              apps={appsForForm}
+              defaultCpm={cpm}
+              defaultClickRate={clickRate}
+              minBudget={minBudget}
+              rate={rate}
+            />
           </div>
         </section>
 
         <div className="space-y-4">
           <section className="card p-4">
-            <h3 className="text-sm font-bold">Default CPM</h3>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-              Price per 1000 views. The form pre-fills this rate; each campaign can still use its own negotiated price.
-            </p>
-            <form action={saveChatAdCpmAction} className="mt-3 flex items-end gap-2">
-              <div className="flex-1">
-                <label className="label !text-[10px]" htmlFor="chatAdCpm">
-                  Price per 1000 views ({symbol})
-                </label>
-                <input
-                  id="chatAdCpm"
-                  name="chatAdCpm"
-                  type="number"
-                  min={0}
-                  max={100000}
-                  defaultValue={cpm}
-                  className="field !py-1.5 text-xs"
-                />
-              </div>
-              <button className="btn btn-primary !py-2 text-xs">Save rate</button>
-            </form>
+            <h3 className="text-sm font-bold">How chat billing works</h3>
             <div className="mt-3 rounded-xl border border-line bg-slate-50/70 p-3 text-[11px] leading-relaxed text-slate-600">
-              <p className="font-semibold text-slate-700">How billing works</p>
+              <p>
+                Current default rates: {symbol}{(cpm || 0).toLocaleString("en-IN")} per 1000 views and {symbol}
+                {(clickRate || 0).toLocaleString("en-IN")} per click. Minimum budget {symbol}
+                {(minBudget || 0).toLocaleString("en-IN")}.
+              </p>
               <p className="mt-1">
-                10,000 views at {money(cpm, currency, rate)} CPM = {money(cpm * 10, currency, rate)} earned. Rates and
-                amounts are set in rupees; the dollar figure is converted at {exchangeRateLabel(rate)}. The campaign
-                stops when 10,000 views have been delivered, even if it is still marked live. A day cap can end it
-                earlier.
+                A booking pays a prepaid budget. That budget goes into the advertiser&apos;s Ad Credits wallet (virtual
+                money, not real money) and is spent down per view and per click at the rates locked at booking time.
+              </p>
+              <p className="mt-1">
+                When the budget cannot pay for another view the campaign expires. Adding funds before that keeps the locked
+                rates; restarting after expiry is a new booking at the new rates. Prices are shown in {currency} at{" "}
+                {exchangeRateLabel(rate)} on the public site (Indian visitors see rupees, other countries see dollars).
               </p>
             </div>
           </section>
@@ -470,12 +646,16 @@ export default async function AdminAdsPage({
                       </span>
                     </div>
                     <p className="truncate text-[11px] text-muted">
-                      {ad.advertiserEmail} · {money(ad.cpm, currency, rate)} CPM ·{" "}
-                      {ad.until ? `day cap ${ad.until}` : "view budget only"} · created {ad.createdAt.slice(0, 10)}
+                      {ad.advertiserEmail} · locked {money(chatAdTerms(ad).viewRate, currency, rate)} / 1000 views +{" "}
+                      {money(chatAdTerms(ad).clickRate, currency, rate)} / click · device {normalizeDevice(ad.device)} · created{" "}
+                      {ad.createdAt.slice(0, 10)}
                     </p>
-                    <p className="truncate text-[10px] text-slate-400">
-                      {chatAdScheduled(ad) ? `starts ${ad.startsAt} · ` : ""}
-                      weight {chatAdWeight(ad)}/10 · {money(ad.cpm, currency, rate)} per 1,000 views
+                    <p className="truncate text-[10px] text-slate-500">
+                      Budget {money(chatAdTerms(ad).budget, currency, rate)} · spent {money(chatAdTerms(ad).spent, currency, rate)} · left{" "}
+                      {money(Math.max(0, chatAdTerms(ad).remaining), currency, rate)} · wallet{" "}
+                      {money(walletBalance(db, ad.advertiserEmail), currency, rate)} · daily cap{" "}
+                      {ad.dailyCap ? money(ad.dailyCap, currency, rate) : "off"}
+                      {chatAdLowBalance(ad) && status === "Running" ? " · ⚠ low balance (≤20%)" : ""}
                     </p>
                     <p className="truncate text-[10px] text-slate-500">
                       {info.viewsPerDay.toLocaleString("en-IN")} views/day · projected finish{" "}
@@ -513,23 +693,35 @@ export default async function AdminAdsPage({
                   <form action={topUpChatAdAction} className="ml-auto flex items-center gap-1">
                     <input type="hidden" name="id" value={ad.id} />
                     <input
-                      name="views"
+                      name="amount"
                       type="number"
-                      min={100}
-                      max={5000000}
+                      min={1}
+                      max={100000000}
                       step={100}
-                      defaultValue={5000}
-                      aria-label={`Views to add to ${ad.name}`}
+                      defaultValue={1000}
+                      aria-label={`Budget to add to ${ad.name}`}
                       className="field !w-20 !py-1 text-xs"
                     />
-                    <button className="btn btn-ghost !px-2 !py-1 text-xs">Add views</button>
-                  </form>
-                  <form action={toggleChatAdAction}>
-                    <input type="hidden" name="id" value={ad.id} />
-                    <button className="btn btn-ghost !px-2 !py-1 text-xs" disabled={ad.viewsServed >= ad.viewsPurchased}>
-                      {ad.active ? "Pause" : "Resume"}
+                    <button className="btn btn-ghost !px-2 !py-1 text-xs">
+                      {status === "Expired" ? "Add budget (new rate)" : "Add budget"}
                     </button>
                   </form>
+                  {status === "Expired" ? (
+                    <form action={restartChatAdAction}>
+                      <input type="hidden" name="id" value={ad.id} />
+                      <button className="btn btn-ghost !px-2 !py-1 text-xs">Restart (wallet, new rate)</button>
+                    </form>
+                  ) : (
+                    <form action={toggleChatAdAction}>
+                      <input type="hidden" name="id" value={ad.id} />
+                      <button
+                        className="btn btn-ghost !px-2 !py-1 text-xs"
+                        disabled={chatAdTerms(ad).remaining + 1e-9 < chatAdTerms(ad).viewCost || Boolean(ad.expiredAt)}
+                      >
+                        {ad.active ? "Pause" : "Resume"}
+                      </button>
+                    </form>
+                  )}
                   <form action={deleteChatAdAction}>
                     <input type="hidden" name="id" value={ad.id} />
                     <DeleteButton label="Delete" message={`Remove the chat campaign ${ad.name}?`} />
@@ -543,6 +735,91 @@ export default async function AdminAdsPage({
               No chat campaigns yet. Create one above and it appears in every community room.
             </p>
           ) : null}
+        </div>
+      </section>
+
+      <section className="card p-4">
+        <h3 className="text-sm font-bold">Ad Credits wallets</h3>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+          Prepaid virtual balance per advertiser email. Budget from every chat booking or top-up lands here; views and
+          clicks spend from it. It cannot be withdrawn. Leftover money stays in the wallet for the next booking.
+        </p>
+        <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div>
+            {wallets.length === 0 ? (
+              <p className="rounded-xl border border-line bg-slate-50/60 p-4 text-xs text-muted">No wallets yet.</p>
+            ) : (
+              <div className="admin-table-scroll">
+                <table className="admin-table w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-line text-left text-[10px] uppercase tracking-wide text-slate-500">
+                      <th className="p-1.5">Advertiser</th>
+                      <th className="p-1.5 text-right">Balance</th>
+                      <th className="p-1.5">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {wallets.map((wallet) => (
+                      <tr key={wallet.email}>
+                        <td className="p-1.5">
+                          <p className="font-medium text-ink">{wallet.name || wallet.email}</p>
+                          <p className="text-[10px] text-muted">{wallet.email}</p>
+                        </td>
+                        <td className="p-1.5 text-right font-semibold">{money(wallet.balance, currency, rate)}</td>
+                        <td className="p-1.5 text-[10px] text-muted">{wallet.updatedAt.slice(0, 10)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {walletLedger.length > 0 ? (
+              <div className="mt-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Recent ledger</p>
+                <ul className="mt-1 space-y-1 text-[10.5px] text-slate-600">
+                  {walletLedger.map((row) => (
+                    <li key={row.id} className="flex justify-between gap-2 border-b border-line/60 pb-1">
+                      <span className="truncate">
+                        <strong className={row.amount >= 0 ? "text-emerald-700" : "text-rose-600"}>
+                          {row.amount >= 0 ? "+" : "−"}
+                          {money(Math.abs(row.amount), currency, rate)}
+                        </strong>{" "}
+                        {row.email} · {row.note}
+                      </span>
+                      <span className="shrink-0 text-muted">{row.at.slice(5, 16).replace("T", " ")}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+          <form action={creditAdWalletAction} className="grid gap-2 rounded-xl border border-line bg-slate-50/60 p-3 sm:grid-cols-2">
+            <div>
+              <label className="label !text-[10px]" htmlFor="walletEmail">
+                Advertiser email
+              </label>
+              <input id="walletEmail" name="email" type="email" required className="field !py-1.5 text-xs" placeholder="ads@acme.com" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="walletName">
+                Name (optional)
+              </label>
+              <input id="walletName" name="name" className="field !py-1.5 text-xs" placeholder="Acme AI" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="walletAmount">
+                Amount (₹, negative removes)
+              </label>
+              <input id="walletAmount" name="amount" type="number" required step={1} className="field !py-1.5 text-xs" placeholder="1000" />
+            </div>
+            <div>
+              <label className="label !text-[10px]" htmlFor="walletNote">
+                Note
+              </label>
+              <input id="walletNote" name="note" className="field !py-1.5 text-xs" placeholder="Bank transfer / bonus / correction" />
+            </div>
+            <button className="btn btn-primary !py-2 text-xs sm:col-span-2">Adjust Ad Credits</button>
+          </form>
         </div>
       </section>
 

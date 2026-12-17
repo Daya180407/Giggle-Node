@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { deleteCommunityMessageAction, joinCommunityAction, reportCommunityMessageAction } from "@/app/actions";
@@ -22,7 +23,7 @@ import {
   REPORT_REASONS,
   sweepCommunityMessages,
 } from "@/lib/community-chat";
-import { serveAd, serveAdRotation } from "@/lib/adfill";
+import { serveAd } from "@/lib/adfill";
 import { buildView } from "@/lib/rank";
 import { isStaffRole, resolveRoles } from "@/lib/roles";
 import { getSiteSettings } from "@/lib/settings";
@@ -110,16 +111,18 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
   const stat = ai ? buildView(db).aiStats.get(ai.id) : undefined;
   const ban = user ? communityBanFor(db, user.id, room.aiId, room.roomId) : null;
   const back = `/community/${room.slug}`;
-  // The fill chain decides every chat ad: approved, inside its dates, under its
-  // bought impressions and inside its delivery pace. Nothing eligible leaves the
-  // house ad, and an empty house ad collapses the slot.
-  const chatRotation = community.adsEnabled ? await serveAdRotation(db, "community-inline", 12) : [];
-  const topChatAd = community.adsEnabled ? await serveAd(db, "community-top") : null;
-  let chatAdSlot = 0;
-  const houseText = community.adsEnabled ? community.houseAdText : "";
-  const houseHref = community.adsEnabled ? community.houseAdHref : "";
-  // One inline ad after every N messages (admin setting, default 20).
-  const adEvery = Math.max(3, Math.min(50, community.adEvery || 20));
+  // Chat has no slots and no rotation: ONE campaign per visitor, the least-shown
+  // live campaign first. It is a fixed card, shown after every N messages.
+  // The master ads switch and the community switch must both be on.
+  const adsOn = settings.sponsorsEnabled && community.adsEnabled;
+  const requestHeaders = await headers();
+  const userAgent = requestHeaders.get("user-agent") ?? "";
+  const screen: "mobile" | "desktop" = /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent) ? "mobile" : "desktop";
+  const chatAd = adsOn ? await serveAd(db, "community-inline", { device: screen }) : null;
+  const houseText = adsOn ? community.houseAdText : "";
+  const houseHref = adsOn ? community.houseAdHref : "";
+  // One inline ad after every N messages (10–15 recommended; default 12).
+  const adEvery = Math.max(3, Math.min(50, community.adEvery || 12));
 
   return (
     <div data-community-shell="" className="w-full">
@@ -373,14 +376,11 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
                   {(index + 1) % adEvery === 0 && index + 1 < messages.length ? (
                     <div className="my-2 flex justify-center px-2">
                       <div className="w-full max-w-sm">
-                        {(() => {
-                          const ad = chatRotation.length ? chatRotation[chatAdSlot++ % chatRotation.length] : null;
-                          return ad ? (
-                            <ChatSponsoredAd ad={ad} />
-                          ) : (
-                            <AdSurface houseText={houseText} houseHref={houseHref} variant="inline" />
-                          );
-                        })()}
+                        {chatAd ? (
+                          <ChatSponsoredAd ad={chatAd} />
+                        ) : (
+                          <AdSurface houseText={houseText} houseHref={houseHref} variant="inline" />
+                        )}
                       </div>
                     </div>
                   ) : null}
@@ -402,9 +402,11 @@ export default async function CommunityRoomPage({ params, searchParams }: Props)
         </CommunityChatScroll>
 
         <div className="border-t border-[#d1d7db] bg-[#f0f2f5] px-2 pb-2 pt-2 sm:px-3">
-          <div className="mx-auto mb-2 max-w-3xl">
-            <AdSurface ad={topChatAd} houseText={houseText} houseHref={houseHref} />
-          </div>
+          {!chatAd && houseText ? (
+            <div className="mx-auto mb-2 max-w-3xl">
+              <AdSurface houseText={houseText} houseHref={houseHref} />
+            </div>
+          ) : null}
           {community.enabled ? (
             ban ? (
               <p className="mx-auto w-full max-w-3xl rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-center text-[13px] font-medium text-rose-700">
