@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { logoKind } from "@/lib/logo";
+import { BUNDLED_LOGO_SLUGS } from "@/lib/logo-files";
 
 /**
  * Tool mark from the database. `logo` may be an emoji, an image (media-library
@@ -32,7 +33,10 @@ export default function AiLogo({
   const kind = logoKind(raw);
   // A logo saved in the database wins over the conventional file path: uploads
   // are stored as data URLs and custom apps have no /app-icons file.
-  const imageSrc = kind === "image" ? raw : src ?? (kind === "emoji" && slug ? `/logos/${slug}.png` : undefined);
+  const imageSrc =
+    kind === "image"
+      ? raw
+      : src ?? (kind === "emoji" && slug && BUNDLED_LOGO_SLUGS.has(slug) ? `/logos/${slug}.png` : undefined);
   const showImage = Boolean(imageSrc) && !failed;
   const showSvg = !showImage && kind === "svg";
   const pad = Math.max(3, Math.round(size * 0.13));

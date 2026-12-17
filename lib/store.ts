@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { after } from "next/server";
 import { migrateDb } from "./accounts";
 import { buildSeed } from "./seed";
 import type { DB } from "./types";
@@ -439,7 +440,16 @@ async function flushCloud(): Promise<void> {
 
 function scheduleFlush() {
   const run = flushCloud().catch(() => {});
-  // Cloudflare can extend the request lifetime; other hosts just let it finish in-process.
+  // Next.js `after` keeps the function alive until the remote write finishes
+  // (Vercel freezes the instance right after the response otherwise).
+  try {
+    after(async () => {
+      await run;
+    });
+    return;
+  } catch {
+    // Outside a request scope: fall back to the Cloudflare waitUntil hook.
+  }
   void (async () => {
     try {
       const mod = await import("@opennextjs/cloudflare");

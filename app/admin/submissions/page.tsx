@@ -202,7 +202,7 @@ export default async function AdminSubmissionsPage({
         {pendingSubmissions.map((row) => (
           <article key={row.id} className="card p-4">
             <div className="flex flex-wrap items-center gap-1.5">
-              <AiLogo slug={row.id} logo={row.logo ?? "✦"} color="#4F46E5" size={30} rounded="rounded-lg" />
+              <AiLogo logo={row.logo?.trim() || "🤖"} color="#4F46E5" size={30} rounded="rounded-lg" />
               <span className="chip bg-brand-soft text-brand">{categoryName(row.category)}</span>
               <span className="chip bg-slate-100 capitalize text-slate-600">{row.priceType}</span>
               <span className="text-sm font-bold text-ink">{row.name}</span>

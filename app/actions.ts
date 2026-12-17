@@ -551,6 +551,7 @@ export async function saveAiAction(formData: FormData) {
       }
     }
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/admin/ai");
   revalidatePath(`/admin/ai/${savedSlug}`);
@@ -587,6 +588,7 @@ export async function deleteAiAction(formData: FormData) {
     });
     logAdminAction(db, admin, "deleted", `AI: ${deletedName}`, `${modelIds.size} models and their ratings removed`);
   });
+  await flushPendingWrites();
   revalidatePath("/");
   redirect("/admin/ai");
 }
@@ -2089,6 +2091,7 @@ export async function saveSettingsAction(formData: FormData) {
         .join(",") || "off"}, community ${next.community.enabled ? "on" : "off"} (${next.community.retentionDays} day retention)`.slice(0, 240),
     );
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
@@ -2589,6 +2592,7 @@ export async function toggleAiFlagAction(formData: FormData) {
       logAdminAction(db, admin, ai.featured ? "featured" : "unfeatured", `AI: ${ai.name}`, "Homepage feature flag");
     }
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/admin/ai");
   redirect(back);
@@ -3998,6 +4002,7 @@ export async function saveCategoryAction(formData: FormData) {
     }
     db.categories = list;
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/admin/categories");
   redirect("/admin/categories?saved=1");
@@ -4015,6 +4020,7 @@ export async function deleteCategoryAction(formData: FormData) {
     db.categories = list.filter((c) => c.slug !== slug);
     if (target) logAdminAction(db, admin, "deleted category", `Category: ${target.name}`, `slug ${slug}`);
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/admin/categories");
   redirect("/admin/categories?saved=1");
@@ -5168,6 +5174,7 @@ export async function saveAppearanceAction(formData: FormData) {
       `${currency} · ${theme} theme · ${accent} accent · ${usdRate ?? settings.appearance.usdRate} local per $1${logoImage ? " · custom logo" : ""}`,
     );
   });
+  await flushPendingWrites();
   revalidatePath("/");
   redirect("/admin/appearance?saved=1");
 }
@@ -6251,6 +6258,7 @@ export async function savePollAction(formData: FormData) {
   });
 
   if (problem) redirect("/admin/polls?error=options");
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/polls");
   revalidatePath("/admin/polls");
@@ -6266,6 +6274,7 @@ export async function deletePollAction(formData: FormData) {
     db.pollVotes = (db.pollVotes ?? []).filter((row) => row.pollId !== id);
     if (poll) logAdminAction(db, admin, "deleted poll", poll.question, "Votes removed with it");
   });
+  await flushPendingWrites();
   revalidatePath("/");
   revalidatePath("/polls");
   revalidatePath("/admin/polls");
@@ -6315,6 +6324,7 @@ export async function votePollAction(formData: FormData) {
     });
   });
 
+  await flushPendingWrites();
   // Every voter gets a stable device cookie; guests also get the pick cookie.
   if (!existingDevice) {
     store.set(POLL_DEVICE_COOKIE, deviceId, {

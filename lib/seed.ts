@@ -1101,7 +1101,7 @@ const PROMPT_TEMPLATES = [
   }),
   (ai: string, cat: string) => ({
     title: "Fast ideation",
-    text: `Give me 10 ${cat} ideas for a small Indian creator brand with a budget under ₹5,000 per month. For each idea give: what it is, time needed, and expected result. Mark the 3 easiest wins.`,
+    text: `Give me 10 ${cat} ideas for a small Indian creator brand with a budget under $55 per month. For each idea give: what it is, time needed, and expected result. Mark the 3 easiest wins.`,
   }),
   (ai: string, cat: string) => ({
     title: "Production checklist",
@@ -1339,7 +1339,7 @@ Grammarly se grammar, phir khud padho.`,
     content: `Pitch deck ka kaam story hai, design nahi. Gamma story ko fast structure deta hai.
 
 ## Prompt
-"10 slide investor deck for a D2C brand, ₹2 crore raise, traction included" — aisa specific prompt do.
+"10 slide investor deck for a D2C brand, $250,000 raise, traction included" — aisa specific prompt do.
 
 ## Structure
 Problem, solution, market, product, traction, business model, competition, team, ask, appendix.

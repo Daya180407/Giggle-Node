@@ -1,5 +1,6 @@
 import { applyCatalogue } from "./catalogue/apply";
 import { CATEGORIES } from "./categories";
+import { displayMoney, inrPerUsd } from "./currency";
 import { backfillCommunity } from "./community";
 import { SEED_ACCOUNTS } from "./seed-accounts";
 import { localizeContentToEnglish } from "./localize-en";
@@ -10,6 +11,32 @@ import type { DB } from "./types";
 
 const LEGACY_DEMO_USER_IDS = new Set(["u_demo", "demo_member"]);
 const LEGACY_DEMO_EMAILS = new Set(["demo@gigglenode.com"]);
+
+/**
+ * Old snapshots stored Indian-rupee examples in seeded prompts and audit log
+ * details. The UI shows US dollars everywhere, so convert those leftovers once.
+ */
+function convertLegacyInrText(db: DB): boolean {
+  let changed = false;
+  const rate = inrPerUsd(db.settings?.appearance?.usdRate);
+  const convert = (text: string) =>
+    text.replace(/₹([\d,]+(?:\.\d+)?)/g, (_, raw: string) =>
+      displayMoney(Number(raw.replace(/,/g, "")), "USD", rate),
+    );
+  for (const prompt of db.prompts ?? []) {
+    if (typeof prompt.promptText === "string" && prompt.promptText.includes("₹")) {
+      prompt.promptText = convert(prompt.promptText);
+      changed = true;
+    }
+  }
+  for (const entry of db.adminLog ?? []) {
+    if (typeof entry.detail === "string" && entry.detail.includes("₹")) {
+      entry.detail = convert(entry.detail);
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 /**
  * Sweeps out everything the removed demo seed left in older data documents:
@@ -305,6 +332,7 @@ export async function migrateDb(db: DB): Promise<boolean> {
   }
 
   if (applyCatalogue(db)) changed = true;
+  if (convertLegacyInrText(db)) changed = true;
   if (localizeContentToEnglish(db)) changed = true;
   if (backfillCommunity(db)) changed = true;
   // Last, so catalogue/ledger migrations cannot reintroduce generated reviews.
