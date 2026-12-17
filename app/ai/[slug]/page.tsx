@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { toggleBookmarkAction, toggleFollowAction, togglePriceAlertAction } from "@/app/actions";
 import AdSurface from "@/components/AdSurface";
 import { serveAds } from "@/lib/adfill";
+import { deviceFromUserAgent } from "@/lib/ads";
 import { ClaimListingForm, ReviewReplyForm } from "@/components/CommunityForms";
 import ContributePanel from "@/components/ContributePanel";
 import EmbedBadge from "@/components/EmbedBadge";
@@ -86,7 +88,8 @@ export default async function AiDetailPage({ params, searchParams }: Props) {
   // Only the site admin may open another member's profile.
   const viewerIsAdmin = user?.role === "admin";
   // Sidebar only carries list placements booked on the All AI list.
-  const sidebarAds = await serveAds(db, "ai-sidebar");
+  const screen = deviceFromUserAgent((await headers()).get("user-agent"));
+  const sidebarAds = await serveAds(db, "ai-sidebar", { device: screen });
   const ai = db.ai.find((a) => a.slug === slug);
   // A hidden listing is removed from the public site: its detail page must 404 too.
   if (!ai || ai.hidden) notFound();

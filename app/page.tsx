@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import AdSurface from "@/components/AdSurface";
 import { serveAds } from "@/lib/adfill";
+import { deviceFromUserAgent } from "@/lib/ads";
 import AdTrackerView from "@/components/AdTrackerView";
 import AiCard from "@/components/AiCard";
 import AnimatedStats, { type HomeStat } from "@/components/AnimatedStats";
@@ -71,12 +72,13 @@ export default async function HomePage({
   searchParams: Promise<{ pricingReport?: string }>;
 }) {
   const { pricingReport } = await searchParams;
-  const [db, user, cookieStore] = await Promise.all([readDb(), getCurrentUser(), cookies()]);
+  const [db, user, cookieStore, headerList] = await Promise.all([readDb(), getCurrentUser(), cookies(), headers()]);
   const settings = getSiteSettings(db);
   const sponsoring = settings.sponsorsEnabled;
+  const screen = deviceFromUserAgent(headerList.get("user-agent"));
   // Fill chain: eligible paid campaigns in rotation → house ad → collapse.
   // One master switch hides every paid ad, house ad and the paid shelf at once.
-  const homeAds = sponsoring ? await serveAds(db, "home-top") : [];
+  const homeAds = sponsoring ? await serveAds(db, "home-top", { device: screen }) : [];
   // Guests vote once per network; the cookie only remembers which option they picked.
   const guestCookieVotes = user ? {} : parseGuestVotes(cookieStore.get(POLL_VOTE_COOKIE)?.value);
   const guestIpHash = user ? null : await hashIp(await requestIp());
@@ -89,7 +91,7 @@ export default async function HomePage({
     .slice(0, 6);
   const trending = trendingAis(view, 4, settings.trendingAiIds);
   // The trending grid also carries one paid card, placed right after #1.
-  const trendingPlacement = sponsoring ? placementsFor(db, "ai", "trending")[0] : undefined;
+  const trendingPlacement = sponsoring ? placementsFor(db, "ai", "trending", Date.now(), screen)[0] : undefined;
   const trendingSponsorStat = trendingPlacement ? view.aiStats.get(trendingPlacement.targetId) : undefined;
   const trendingRows = trending.map((s, i) => ({
     stat: s,
@@ -117,7 +119,7 @@ export default async function HomePage({
   }));
 
   const bySlug = new Map([...view.aiStats.values()].map((s) => [s.ai.slug, s]));
-  const sponsorRows = sponsoring ? activeSponsorPlacements(db) : [];
+  const sponsorRows = sponsoring ? activeSponsorPlacements(db, Date.now(), screen) : [];
 
   // Paid shelf: only the tools an admin picked. No automatic/demo fill — an
   // empty list hides the section instead of promoting tools nobody paid for.

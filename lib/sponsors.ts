@@ -1,3 +1,4 @@
+import { deviceMatches } from "./ads";
 import { getCategories } from "./categories";
 import { DEFAULT_INR_PER_USD, formatConvertedMoney } from "./currency";
 import { getSiteSettings } from "./settings";
@@ -389,8 +390,14 @@ export function isAiSponsored(ai: Pick<Ai, "sponsored" | "sponsorUntil">, now = 
   return Boolean(ai.sponsored) && !sponsorEnded(ai.sponsorUntil, now);
 }
 
-export function activeSponsorPlacements(db: DB, now = Date.now()): SponsorPlacement[] {
-  return (db.sponsorPlacements ?? []).filter((placement) => isPlacementLive(placement, now));
+export function activeSponsorPlacements(
+  db: DB,
+  now = Date.now(),
+  screen: "mobile" | "desktop" | null = null,
+): SponsorPlacement[] {
+  return (db.sponsorPlacements ?? []).filter(
+    (placement) => isPlacementLive(placement, now) && deviceMatches(placement.device, screen),
+  );
 }
 
 export function placementsFor(
@@ -398,8 +405,9 @@ export function placementsFor(
   targetType: SponsorPlacement["targetType"],
   listKey: string,
   now = Date.now(),
+  screen: "mobile" | "desktop" | null = null,
 ): SponsorPlacement[] {
-  return activeSponsorPlacements(db, now).filter(
+  return activeSponsorPlacements(db, now, screen).filter(
     (placement) => placement.targetType === targetType && placement.listKey === listKey,
   );
 }

@@ -257,6 +257,7 @@ export default async function AdminSponsorsPage({
           action={setChatAdsBookingOpenAction}
           className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-slate-50/60 p-2.5"
         >
+          <input type="hidden" name="back" value="sponsors" />
           <label className="flex flex-1 cursor-pointer items-start gap-2.5">
             <input type="checkbox" name="open" defaultChecked={settings.chatAdsBookingOpen} className="mt-0.5 h-4 w-4 accent-indigo-600" />
             <span>

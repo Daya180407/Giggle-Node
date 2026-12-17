@@ -266,6 +266,7 @@ export default async function AdminAdsPage({
             </span>
           </div>
           <form action={setSlotBookingOpenAction} className="mt-3 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="back" value="ads" />
             <label className="flex flex-1 cursor-pointer items-center gap-2 text-[12px] font-semibold text-ink">
               <input type="checkbox" name="open" defaultChecked={settings.slotBookingOpen} className="h-4 w-4 accent-indigo-600" />
               Accept new banner / list bookings
@@ -697,7 +698,7 @@ export default async function AdminAdsPage({
                       type="number"
                       min={1}
                       max={100000000}
-                      step={100}
+                      step={1}
                       defaultValue={1000}
                       aria-label={`Budget to add to ${ad.name}`}
                       className="field !w-20 !py-1 text-xs"

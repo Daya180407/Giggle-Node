@@ -176,7 +176,7 @@ export default function ChatAdForm({
           type="number"
           min={minBudget}
           max={100000000}
-          step={100}
+          step={1}
           value={budget}
           onChange={(event) => setBudget(Number(event.target.value) || 0)}
           className="field"

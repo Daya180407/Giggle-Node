@@ -1446,7 +1446,9 @@ export async function setChatAdsBookingOpenAction(formData: FormData) {
   revalidatePath("/sponsor");
   revalidatePath("/admin/ads");
   revalidatePath("/admin/sponsors");
-  redirect("/admin/ads?saved=bookings");
+  // The switch is shown on both admin pages; return to the one that sent it.
+  const back = String(formData.get("back") ?? "") === "sponsors" ? "/admin/sponsors" : "/admin/ads";
+  redirect(`${back}?saved=bookings`);
 }
 
 /** Admin adds (or removes) Ad Credits in an advertiser wallet. Virtual credits only. */
@@ -2879,7 +2881,10 @@ export async function setSlotBookingOpenAction(formData: FormData) {
   });
   revalidatePath("/sponsor");
   revalidatePath("/admin/sponsors");
-  redirect("/admin/sponsors?saved=bookings");
+  revalidatePath("/admin/ads");
+  // The switch is shown on both admin pages; return to the one that sent it.
+  const back = String(formData.get("back") ?? "") === "ads" ? "/admin/ads" : "/admin/sponsors";
+  redirect(`${back}?saved=bookings`);
 }
 
 /** Pause or resume every list placement in one click. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import AdTrackerView from "@/components/AdTrackerView";
+import AdTrackerView, { visitorDevice } from "@/components/AdTrackerView";
 import type { ServedAd } from "@/lib/adfill";
 
 /**
@@ -48,14 +48,10 @@ export default function AdSurface({
   const hoverRef = useRef(false);
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 767px)");
-    const sync = () => setDevice(media.matches ? "mobile" : "desktop");
-    sync();
-    media.addEventListener("change", sync);
+    setDevice(visitorDevice());
     const onVisibility = () => setPaused(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      media.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);

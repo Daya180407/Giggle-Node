@@ -55,7 +55,13 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
         <h1 className="display mt-1 text-2xl text-ink">Complete your booking</h1>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           {request
-            ? `${request.company} · ${isChat ? `${(request.viewsPurchased ?? 0).toLocaleString("en-IN")} chat views` : "30-day sponsored placement"}`
+            ? `${request.company} · ${
+                isChat
+                  ? request.topUpAdId
+                    ? `chat budget top-up of ₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")}`
+                    : `₹${Math.round(request.budget ?? 0).toLocaleString("en-IN")} chat budget · ₹${Math.round(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")}/1000 views + ₹${Math.round(request.clickRate ?? 0).toLocaleString("en-IN")}/click`
+                  : "30-day sponsored placement"
+              }`
             : "Sponsored placement"}{" "}
           on {settings.siteName}.
         </p>

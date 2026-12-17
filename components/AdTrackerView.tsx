@@ -19,10 +19,10 @@ const PAGE_LOAD_ID = `${Date.now().toString(36)}${Math.random().toString(36).sli
 // Keys already sent in this page load, so a re-mounted tracker sends nothing.
 const SENT_KEYS = new Set<string>();
 
-/** Screen width decides mobile vs desktop (no extra library). */
+/** Same User-Agent rule the server uses for serving and click tracking. */
 export function visitorDevice(): "mobile" | "desktop" {
-  if (typeof window === "undefined") return "desktop";
-  return window.matchMedia("(max-width: 767px)").matches ? "mobile" : "desktop";
+  if (typeof navigator === "undefined") return "desktop";
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "mobile" : "desktop";
 }
 
 export default function AdTrackerView({
@@ -46,8 +46,9 @@ export default function AdTrackerView({
     const dedupeKey = `pl_${PAGE_LOAD_ID}_${surface ?? "any"}_${kind}_${id}`;
     if (SENT_KEYS.has(dedupeKey)) return;
 
-    // Hover pauses the view timer; listen on the whole ad box around the marker.
-    const host = (element.closest("aside") as HTMLElement | null) ?? element;
+    // Observe and hover-track the whole ad box around the marker. The marker
+    // itself is hidden (display:none), so observing it would never intersect.
+    const host = (element.closest("aside") as HTMLElement | null) ?? element.parentElement ?? element;
 
     let visible = false;
     let hovered = false;
@@ -86,7 +87,7 @@ export default function AdTrackerView({
         },
         { threshold: 0.5 },
       );
-      observer.observe(element);
+      observer.observe(host);
     }
 
     const onEnter = () => {

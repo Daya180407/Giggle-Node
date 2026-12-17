@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import AdSurface from "@/components/AdSurface";
 import { serveAds } from "@/lib/adfill";
+import { deviceFromUserAgent } from "@/lib/ads";
 import AiCard from "@/components/AiCard";
 import PostBody from "@/components/PostBody";
 import ShareButton from "@/components/ShareButton";
@@ -49,7 +51,8 @@ export default async function PostPage({ params }: Props) {
   const { slug } = await params;
   const [db, user] = await Promise.all([readDb(), getCurrentUser()]);
   // Fill chain for the in-article slot: paid campaign → house ad → collapse.
-  const articleAds = await serveAds(db, "blog-inline");
+  const screen = deviceFromUserAgent((await headers()).get("user-agent"));
+  const articleAds = await serveAds(db, "blog-inline", { device: screen });
   const post = publishedPosts(db).find((p) => p.slug === slug);
   if (!post) notFound();
 

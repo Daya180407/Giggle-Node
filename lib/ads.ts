@@ -73,6 +73,11 @@ export function deviceMatches(target: AdDevice | undefined | null, screen: "mobi
   return wanted === screen;
 }
 
+/** Screen type from a request User-Agent (server-side device targeting). */
+export function deviceFromUserAgent(userAgent: string | null | undefined): "mobile" | "desktop" {
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent ?? "") ? "mobile" : "desktop";
+}
+
 /** Rounds ad money to 4 decimals so a fraction of a paisa never grows into a bug. */
 export function roundAdMoney(value: number): number {
   return Math.round((Number(value) || 0) * 10000) / 10000;

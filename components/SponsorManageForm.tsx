@@ -126,6 +126,7 @@ export default function SponsorManageForm({
     <form action={updateSponsorBookingAction} className="card space-y-3 p-4">
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="currency" value={currency} />
       <div>
         <h2 className="display text-base text-ink">Change the selection</h2>
         <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
@@ -345,7 +346,7 @@ export default function SponsorManageForm({
               type="number"
               min={minBudget}
               max={100000000}
-              step={100}
+              step={1}
               value={budget}
               onChange={(event) => setBudget(Number(event.target.value) || 0)}
               className="field"

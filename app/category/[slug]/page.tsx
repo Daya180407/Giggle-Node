@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import AiCard from "@/components/AiCard";
@@ -6,6 +7,7 @@ import CostCalculator from "@/components/CostCalculator";
 import PostCard from "@/components/PostCard";
 import RankingTable from "@/components/RankingTable";
 import { SectionHead } from "@/components/ui";
+import { deviceFromUserAgent } from "@/lib/ads";
 import { getCurrentUser } from "@/lib/auth";
 import { getCategories } from "@/lib/categories";
 import type { CategorySlug } from "@/lib/types";
@@ -46,9 +48,11 @@ export default async function CategoryPage({ params }: Props) {
   if (slug !== "all" && !cat) notFound();
   const view = buildView(db);
   const settings = getSiteSettings(db);
+  const requestHeaders = await headers();
+  const screen = deviceFromUserAgent(requestHeaders.get("user-agent"));
   const stats = rankedAis(view, slug === "all" ? "all" : (slug as CategorySlug));
   // Paid rows for this exact list. Top-three podium bookings stay on the home page.
-  const sponsors = (settings.sponsorsEnabled ? placementsFor(db, "ai", slug === "all" ? "all" : slug) : [])
+  const sponsors = (settings.sponsorsEnabled ? placementsFor(db, "ai", slug === "all" ? "all" : slug, Date.now(), screen) : [])
     .filter((placement) => placement.slot !== "top3")
     .flatMap((placement) => {
       const stat = stats.find((s) => s.ai.id === placement.targetId);

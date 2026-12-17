@@ -202,6 +202,7 @@ export default function SponsorRequestForm({
       ) : null}
 
       <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="currency" value={currency} />
 
       <div className="grid gap-2 sm:grid-cols-2">
         {[
@@ -513,7 +514,7 @@ export default function SponsorRequestForm({
                 type="number"
                 min={chatMinBudget}
                 max={100000000}
-                step={100}
+                step={1}
                 value={budget}
                 onChange={(event) => setBudget(Number(event.target.value) || 0)}
                 className="field"

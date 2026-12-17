@@ -302,7 +302,9 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
         <section className="card mt-4 p-4 text-sm leading-relaxed text-slate-600">
           Analytics start as soon as the booking goes live.{" "}
           {kind === "chat"
-            ? `${(request.viewsPurchased ?? 0).toLocaleString("en-IN")} chat views are reserved at ₹${(request.cpm ?? 0).toLocaleString("en-IN")} CPM.`
+            ? request.topUpAdId
+              ? `₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")} top-up will be added to your chat budget at the locked view and click rates once payment is confirmed.`
+              : `₹${Math.round(request.budget ?? request.price ?? 0).toLocaleString("en-IN")} chat budget is reserved at ₹${Math.round(request.viewRate ?? request.cpm ?? 0).toLocaleString("en-IN")} per 1000 views + ₹${Math.round(request.clickRate ?? 0).toLocaleString("en-IN")} per click.`
             : `The card is reserved for ${request.days ?? 30} days from ${startDay}.`}
         </section>
       )}
@@ -359,7 +361,7 @@ export default async function SponsorManagePage({ params, searchParams }: Props)
                   <label className="label !text-[10px]" htmlFor="topUpAmount">
                     Add budget (₹)
                   </label>
-                  <input id="topUpAmount" name="amount" type="number" min={1} max={100000000} step={100} defaultValue={1000} className="field !w-32 !py-1 text-xs" />
+                  <input id="topUpAmount" name="amount" type="number" min={1} max={100000000} step={1} defaultValue={1000} className="field !w-32 !py-1 text-xs" />
                 </div>
                 <button className="btn btn-primary !py-2 text-xs">Add funds</button>
                 <p className="w-full text-[10.5px] leading-relaxed text-muted">
