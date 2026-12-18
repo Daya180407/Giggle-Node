@@ -12,6 +12,15 @@ export function mailerFrom(): string {
 }
 
 /**
+ * Local development only: show verification and reset links on screen when no
+ * mail provider is configured, so the auth flows stay testable in a browser.
+ * Never enabled in production builds.
+ */
+export function devMailLinksEnabled(): boolean {
+  return !mailerConfigured() && process.env.NODE_ENV !== "production";
+}
+
+/**
  * Tries to deliver queued mail through Resend. Without RESEND_API_KEY the
  * outbox stays queued and the admin panel says so — no fake "sent" state.
  */

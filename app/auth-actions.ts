@@ -19,7 +19,7 @@ import {
   signupValidationError,
 } from "@/lib/auth-flow";
 import { publicHostFor } from "@/lib/allowed-origins";
-import { deliverEmails, mailerConfigured } from "@/lib/mailer";
+import { deliverEmails, devMailLinksEnabled, mailerConfigured } from "@/lib/mailer";
 
 /**
  * Showing a verification, reset or login link on screen is a local convenience
@@ -27,7 +27,7 @@ import { deliverEmails, mailerConfigured } from "@/lib/mailer";
  * printed reset link would let anyone take over any account by typing its email.
  */
 function showFallbackLink() {
-  return !mailerConfigured() && process.env.NODE_ENV !== "production";
+  return devMailLinksEnabled();
 }
 
 /**
@@ -91,11 +91,13 @@ function safeNext(value: string): string {
  */
 async function siteOrigin(): Promise<string> {
   const headerList = await headers();
-  const proto = headerList.get("x-forwarded-proto") ?? "https";
-  const host = publicHostFor(
-    headerList.get("origin"),
-    headerList.get("x-forwarded-host") ?? headerList.get("host"),
-  );
+  const dev = process.env.NODE_ENV !== "production";
+  const proto = headerList.get("x-forwarded-proto") ?? (dev ? "http" : "https");
+  const forwardedHost = headerList.get("x-forwarded-host") ?? headerList.get("host");
+  const host =
+    dev && forwardedHost
+      ? forwardedHost
+      : publicHostFor(headerList.get("origin"), forwardedHost);
   return `${proto}://${host ?? "gigglenode.com"}`;
 }
 
@@ -396,7 +398,8 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   if (stateError) return { ok: false, error: stateError };
   // Creating the row without a way to send its verification link would leave
   // the account permanently unverified, so refuse before writing anything.
-  if (!mailerConfigured()) {
+  // Local dev shows the link on screen instead; production always needs mail.
+  if (!mailerConfigured() && !showFallbackLink()) {
     return {
       ok: false,
       error: "New signups are paused because email delivery is not configured yet. Please contact the site team.",

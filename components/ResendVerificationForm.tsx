@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { resendVerificationAction, type AuthState } from "@/app/auth-actions";
 
@@ -29,9 +28,9 @@ export default function ResendVerificationForm() {
         <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           <p>{state.message}</p>
           {state.verifyLink ? (
-            <Link href={state.verifyLink} className="btn btn-primary mt-2 w-full !py-2 text-xs">
+            <a href={state.verifyLink} className="btn btn-primary mt-2 w-full !py-2 text-xs">
               Verify this account
-            </Link>
+            </a>
           ) : null}
         </div>
       ) : null}

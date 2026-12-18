@@ -11,10 +11,12 @@ import { publicHostFor } from "./allowed-origins";
  */
 export async function requestPublicOrigin(): Promise<string> {
   const headerList = await headers();
-  const proto = headerList.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-  const host = publicHostFor(
-    headerList.get("origin"),
-    headerList.get("x-forwarded-host") ?? headerList.get("host"),
-  );
+  const dev = process.env.NODE_ENV !== "production";
+  const proto = headerList.get("x-forwarded-proto")?.split(",")[0]?.trim() || (dev ? "http" : "https");
+  const forwardedHost = headerList.get("x-forwarded-host") ?? headerList.get("host");
+  const host =
+    dev && forwardedHost
+      ? forwardedHost
+      : publicHostFor(headerList.get("origin"), forwardedHost);
   return `${proto}://${host ?? "gigglenode.com"}`;
 }

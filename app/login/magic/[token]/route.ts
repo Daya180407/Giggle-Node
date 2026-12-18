@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { startSession } from "@/lib/auth";
+import { attachSession } from "@/lib/auth";
 import { sha256Hex, timingSafeEqual } from "@/lib/crypto";
 import { isStaffRole, resolveRoles } from "@/lib/roles";
 import { requestPublicOrigin } from "@/lib/request-origin";
@@ -45,8 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   });
   await flushPendingWrites();
 
-  await startSession(user.id);
   const staff = isStaffRole(user.role, resolveRoles(db.roles));
   const target = next.startsWith("/admin") && !staff ? "/" : next;
-  return NextResponse.redirect(new URL(target, origin));
+  return attachSession(NextResponse.redirect(new URL(target, origin)), user.id);
 }

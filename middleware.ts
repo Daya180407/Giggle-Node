@@ -36,11 +36,15 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // Local development: same-origin requests on localhost/127.0.0.1 must keep
-  // their host. Rewriting them to the production domain makes Next reject every
-  // Server Action as a cross-origin request.
+  // Local development: requests on localhost/127.0.0.1 must keep their host.
+  // Rewriting them to the production domain makes Next reject Server Actions
+  // and send redirects (verification links, login) to the live site.
   const forwarded = originHost(forwardedHost);
-  if (forwarded && isInternalHost(forwarded) && originHost(origin) === forwarded) {
+  if (
+    forwarded &&
+    isInternalHost(forwarded) &&
+    (process.env.NODE_ENV !== "production" || originHost(origin) === forwarded)
+  ) {
     return NextResponse.next();
   }
 

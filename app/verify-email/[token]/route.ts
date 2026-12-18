@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { startSession } from "@/lib/auth";
+import { attachSession } from "@/lib/auth";
 import { clearAuthToken, findUserByTokenHash } from "@/lib/auth-flow";
 import { sha256Hex } from "@/lib/crypto";
 import { requestPublicOrigin } from "@/lib/request-origin";
@@ -31,7 +31,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     clearAuthToken(target, "verify");
   });
   await flushPendingWrites();
-  await startSession(user.id);
 
-  return NextResponse.redirect(new URL(next, origin));
+  return attachSession(NextResponse.redirect(new URL(next, origin)), user.id);
 }

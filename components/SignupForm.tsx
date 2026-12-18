@@ -14,9 +14,10 @@ export default function SignupForm({ next }: { next: string }) {
         <p className="font-semibold">Check your email</p>
         <p className="mt-1 text-[13px] leading-relaxed">{state.message}</p>
         {state.verifyLink ? (
-          <Link href={state.verifyLink} className="btn btn-primary mt-3 w-full !py-2 text-xs">
+          // Plain anchor: Next prefetching a single-use token route would consume it before the click.
+          <a href={state.verifyLink} className="btn btn-primary mt-3 w-full !py-2 text-xs">
             Open the verification link
-          </Link>
+          </a>
         ) : null}
         <p className="mt-3 text-[11px] leading-relaxed text-emerald-800">
           The link works once and expires in 24 hours. Nothing is charged and you can close this tab.

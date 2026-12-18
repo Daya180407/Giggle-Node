@@ -5,7 +5,7 @@ import GoogleSignInButton from "@/components/GoogleSignInButton";
 import SignupForm from "@/components/SignupForm";
 import { getCurrentUser } from "@/lib/auth";
 import { googleReady } from "@/lib/google-auth";
-import { mailerConfigured } from "@/lib/mailer";
+import { devMailLinksEnabled, mailerConfigured } from "@/lib/mailer";
 import { getSiteSettings } from "@/lib/settings";
 import { readDb } from "@/lib/store";
 
@@ -24,7 +24,9 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   if (user) redirect("/profile");
   const settings = getSiteSettings(readDb());
   const mailOn = mailerConfigured();
-  const googleOn = settings.allowSignups && googleReady(settings);
+  // Local dev shows the verification link on screen when no mail provider is set.
+  const canSignUp = settings.allowSignups && (mailOn || devMailLinksEnabled());
+  const googleOn = canSignUp && googleReady(settings);
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-16">
@@ -37,7 +39,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
             : "New account creation is temporarily paused by the administrator."}
         </p>
         <div className="mt-5">
-          {settings.allowSignups && mailOn ? (
+          {canSignUp ? (
             <>
               {googleOn ? (
                 <>

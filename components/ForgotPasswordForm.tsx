@@ -17,9 +17,9 @@ export default function ForgotPasswordForm() {
               <p className="text-xs leading-relaxed text-muted">
                 Email delivery is not configured in this demo, so the reset link is shown here instead.
               </p>
-              <Link href={state.resetLink} className="btn btn-primary w-full">
+              <a href={state.resetLink} className="btn btn-primary w-full">
                 Open reset link
-              </Link>
+              </a>
             </>
           ) : null}
           <Link href="/login" className="block text-center text-xs text-brand hover:underline">

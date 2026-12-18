@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import type { NextResponse } from "next/server";
 import { SESSION_MAX_AGE_SECONDS, createSessionToken, readSessionToken, verifyPassword } from "./crypto";
 import { refreshDb } from "./store";
 import type { DB, User } from "./types";
@@ -36,6 +37,23 @@ export async function startSession(userId: string): Promise<void> {
     maxAge: SESSION_MAX_AGE_SECONDS,
     secure: proton === "https",
   });
+}
+
+/**
+ * Route handlers that build their own redirect response must set the session
+ * cookie on that response; cookies().set alone does not reach a manual redirect.
+ */
+export async function attachSession<T extends NextResponse>(response: T, userId: string): Promise<T> {
+  const headerList = await headers();
+  const proton = headerList.get("x-forwarded-proto");
+  response.cookies.set(SESSION_COOKIE, await createSessionToken(userId), {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+    secure: proton === "https",
+  });
+  return response;
 }
 
 export async function clearSession(): Promise<void> {
